@@ -152,6 +152,15 @@ mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
 .lb-conta{position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#fff;font-size:14px}
 .ean-op{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--linha)}
 
+.abas-painel{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.graf{position:relative;margin-top:10px}
+.g-grade{stroke:#EBEEF2;stroke-width:1}.g-base{stroke:#C9CFD8;stroke-width:1}
+.g-eixo{font:12px 'IBM Plex Sans',sans-serif;fill:var(--suave)}
+.g-barra{fill:var(--azul)}.g-col.ativo .g-barra{fill:var(--azul-esc)}.g-col{cursor:default}
+.g-dica{position:absolute;pointer-events:none;background:#12202E;color:#fff;font-size:12px;padding:8px 10px;border-radius:8px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:5}
+.g-tabela{margin-top:6px;font-size:13px}.g-tabela summary{cursor:pointer;color:var(--azul);font-weight:600}
+tr.pf-aberto td{background:#F7F9FB}
+
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(18,32,46,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
 .modal .card{width:560px;max-width:100%;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
@@ -220,7 +229,7 @@ mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
     <main class="conteudo">
-      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="ir('caixa')">Caixa…</span><span class="tag c" id="tagAmb">Teste · notas ainda não são emitidas</span></span></div>
+      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="irCaixa()">Caixa…</span><span class="tag c" id="tagAmb">Teste · notas ainda não são emitidas</span></span></div>
       <div id="aviso" class="msg oculto"><span id="avisoTxt"></span><button class="btn s" onclick="fecharAviso()">Fechar</button></div>
       <div id="tela"></div>
     </main>
@@ -271,11 +280,10 @@ function carregarVenda(){
 function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
 const TELAS = [
-  ["painel","Painel"],["venda","Venda e emissão"],["caixa","Caixa"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes"],
-  ["dist","Distribuidores"],["est","Estoque e reposição"],["xml","Entrada por XML",1],["dev","Devoluções e créditos",1],
-  ["gar","Garantias e débitos",1],["etq","Etiquetas",1],["fin","Financeiro",1],["func","Funcionários"],["extras","Extras"]
+  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes e distribuidores"],
+  ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas",1],["func","Funcionários"],["extras","Extras"]
 ];
-const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes",dist:"Distribuidores",
+const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
   est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e créditos",gar:"Garantias e débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários",extras:"Extras"};
 
 /* ============================== LOGIN ============================== */
@@ -310,40 +318,164 @@ const gerente = () => S.perfil && S.perfil.papel === "gerente";
 
 /* ============================== NAVEGAÇÃO ============================== */
 function ir(tela){
+  if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; }
+  if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; }
   S.tela = tela; fecharAviso(); $("#menu").classList.remove("aberto");
   $("#navItens").innerHTML = TELAS.filter(([k]) => k !== "est" || S.config.controla_estoque).map(([k,l,breve]) =>
     `<button class="it ${k===tela?"on":""}" onclick="ir('${k}')"><span>${l}</span>${breve?'<span class="breve">breve</span>':""}</button>`).join("");
   $("#titulo").textContent = TITULOS[tela];
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaClientes, dist:telaDist, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa }[tela] || telaEmBreve;
+  if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
+  if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa }[tela] || telaEmBreve;
   f();
   window.scrollTo(0,0);
 }
 
-/* ============================== PAINEL ============================== */
-async function telaPainel(){
-  $("#tela").innerHTML = `<div class="kpis" id="kpis"><div class="card muted">Carregando…</div></div>
-    <div class="duas" style="margin-top:14px">
-      <div class="card principal"><div style="font-weight:600;margin-bottom:10px">Atalhos</div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px"><button class="btn p" onclick="ir('venda')">Nova venda / emitir nota</button>
-        <button class="btn" onclick="ir('clientes');setTimeout(novoCliente,50)">Cadastrar cliente</button><button class="btn" onclick="ir('dist')">Distribuidores</button></div></div>
-      <div class="card lateral"><div style="font-weight:600;margin-bottom:10px">Pendências do cadastro</div><div id="pend" class="muted">Carregando…</div></div>
-    </div>`;
+/* ============================== PAINEL (lobby) ============================== */
+const ABAS_PAINEL = [["geral","Visão geral"],["caixa","Caixa atual"],["caixas","Caixas anteriores"],["vendas","Vendas"],["xml","Entrada por XML"],["fin","Financeiro"]];
+function telaPainel(){
+  S.painelAba = S.painelAba || "geral";
+  $("#tela").innerHTML = `<div class="abas-painel" role="tablist">${ABAS_PAINEL.map(([k,l]) => `<button role="tab" aria-selected="${S.painelAba===k}" class="aba ${S.painelAba===k?"on":""}" onclick="S.painelAba='${k}';telaPainel()">${l}</button>`).join("")}</div>
+    <div id="painelCont" style="display:flex;flex-direction:column;gap:18px"></div>`;
+  ({ geral: painelGeral, caixa: telaCaixa, caixas: caixasAnteriores, vendas: painelVendas, xml: () => painelBreve("xml"), fin: () => painelBreve("fin") })[S.painelAba]();
+}
+function irCaixa(){ S.painelAba = "caixa"; ir("painel"); }
+function painelBreve(k){ $("#painelCont").innerHTML = `<div class="card" style="max-width:760px;display:flex;flex-direction:column;gap:10px"><span class="tag w" style="align-self:flex-start">Próximas etapas</span><div style="line-height:1.6">${esc(DESCR[k])}</div></div>`; }
+const iso = d => { const z = new Date(d); z.setMinutes(z.getMinutes() - z.getTimezoneOffset()); return z.toISOString().slice(0, 10); };
+async function painelGeral(){
+  const P = $("#painelCont");
+  P.innerHTML = `<div class="kpis" id="kpis"><div class="card muted">Carregando…</div></div>
+    <div class="card"><div class="graf-cab"><div><div style="font-weight:600">Vendas por dia</div><div class="muted">Últimos 30 dias · valor total</div></div></div><div id="g30" class="graf"></div></div>
+    <div class="duas">
+      <div class="card principal"><div style="font-weight:600">Vendas por mês</div><div class="muted">Últimos 12 meses · valor total</div><div id="g12" class="graf"></div></div>
+      <div class="lateral">
+        <div class="card"><div style="font-weight:600;margin-bottom:10px">Atalhos</div><div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn p" onclick="ir('venda')">Nova venda</button>
+          <button class="btn" onclick="S.painelAba='caixa';telaPainel()">${S.caixa ? "Ver o caixa atual" : "Abrir o caixa"}</button>
+          <button class="btn" onclick="S.painelAba='vendas';telaPainel()">Ver vendas / reimprimir</button></div></div>
+        <div class="card"><div style="font-weight:600;margin-bottom:10px">Pendências do cadastro</div><div id="pend" class="muted">Carregando…</div></div>
+      </div></div>`;
+  const hoje = new Date(), d30 = new Date(hoje); d30.setDate(d30.getDate() - 29);
+  const m12 = new Date(hoje.getFullYear(), hoje.getMonth() - 11, 1), mIni = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
   const cnt = async (t, f) => { let q = sb.from(t).select("*", { count:"exact", head:true }); if (f) q = f(q); const { count } = await q; return count || 0; };
-  const [itens, marcas, semPreco, semNcm, clientes, comFoto] = await Promise.all([
-    cnt("itens", q => q.eq("ativo", true)), cnt("item_marcas", q => q.eq("vende", true)),
-    cnt("item_marcas", q => q.eq("vende", true).is("preco_venda", null)), cnt("itens", q => q.eq("ativo", true).is("ncm", null)),
-    cnt("clientes"), cnt("item_fotos")
+  const [dias, meses, semPreco, semNcm] = await Promise.all([
+    sb.rpc("vendas_periodo", { p_inicio: iso(d30), p_fim: iso(hoje), p_agrupar: "dia" }),
+    sb.rpc("vendas_periodo", { p_inicio: iso(m12), p_fim: iso(hoje), p_agrupar: "mes" }),
+    cnt("item_marcas", q => q.eq("vende", true).eq("ativo", true).is("preco_venda", null)), cnt("itens", q => q.eq("ativo", true).is("ncm", null))
   ]);
+  const D = dias.data || [], M = meses.data || [];
+  const porDia = Object.fromEntries(D.map(r => [r.periodo, r])), porMes = Object.fromEntries(M.map(r => [r.periodo.slice(0, 7), r]));
+  const sDias = [...Array(30)].map((_, i) => { const d = new Date(d30); d.setDate(d.getDate() + i); const k = iso(d), r = porDia[k] || {};
+    return { rot: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), dica: d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }), v: Number(r.total || 0), q: Number(r.qtd || 0), nf: Number(r.com_nota || 0) }; });
+  const sMeses = [...Array(12)].map((_, i) => { const d = new Date(m12.getFullYear(), m12.getMonth() + i, 1), k = iso(d).slice(0, 7), r = porMes[k] || {};
+    return { rot: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""), dica: d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }), v: Number(r.total || 0), q: Number(r.qtd || 0), nf: Number(r.com_nota || 0) }; });
+  const hojeR = sDias[29], mesR = sMeses[11];
+  const sete = sDias.slice(23).reduce((a, x) => ({ v: a.v + x.v, q: a.q + x.q }), { v: 0, q: 0 });
   $("#kpis").innerHTML = [
-    ["Itens ativos no cadastro", itens.toLocaleString("pt-BR"), "vindos do catálogo"],
-    ["Marcas à venda", marcas.toLocaleString("pt-BR"), "linhas de marca/código"],
-    ["Clientes cadastrados", clientes.toLocaleString("pt-BR"), "para NF-e e crédito"],
-    ["Controle de estoque", S.config.controla_estoque ? "Ligado" : "Desligado", "muda em Extras"]
+    ["Vendas hoje", brl(hojeR.v), `${hojeR.q} venda(s)`],
+    ["Últimos 7 dias", brl(sete.v), `${sete.q} venda(s)`],
+    ["Este mês", brl(mesR.v), `${mesR.q} venda(s) · ticket médio ${brl(mesR.q ? mesR.v / mesR.q : 0)}`],
+    ["Caixa", S.caixa ? "Aberto" : "Fechado", S.caixa ? `desde ${hora(S.caixa.aberto_em)}` : "abra para vender"]
   ].map(([l,v,s]) => `<div class="card kpi"><div class="lbl">${l}</div><div class="v num">${v}</div><div class="muted">${s}</div></div>`).join("");
+  graficoBarras($("#g30"), sDias, 5); graficoBarras($("#g12"), sMeses, 1);
   $("#pend").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--texto)">
-    <div class="linha"><span>Itens sem NCM (obrigatório para emitir nota)</span><span class="tag ${semNcm?"d":"o"}">${semNcm.toLocaleString("pt-BR")}</span></div>
-    <div class="linha"><span>Marcas sem preço de venda</span><span class="tag ${semPreco?"w":"o"}">${semPreco.toLocaleString("pt-BR")}</span></div>
-    <div class="linha"><span>Fotos ligadas aos itens</span><span class="tag">${comFoto.toLocaleString("pt-BR")}</span></div></div>`;
+    <div class="linha"><span>Itens sem NCM</span><span class="tag ${semNcm?"d":"o"}">${semNcm.toLocaleString("pt-BR")}</span></div>
+    <div class="linha"><span>Marcas ativas sem preço</span><span class="tag ${semPreco?"w":"o"}">${semPreco.toLocaleString("pt-BR")}</span></div>
+    ${gerente() ? `<button class="link" style="align-self:flex-start" onclick="S.extrasAba='fiscal';ir('extras')">Definir dados fiscais por tipo de item →</button>` : ""}</div>`;
+}
+/* Gráfico de barras de uma série (valor em R$), com dica ao passar o mouse */
+function graficoBarras(el, s, cadaRot){
+  const W = Math.max(320, Math.round(el.clientWidth || 900)), H = 230, mL = 64, mB = 28, mT = 10, w = W - mL - 8, h = H - mB - mT;
+  const max = Math.max(...s.map(x => x.v), 1), passo = niceStep(max / 4), topo = Math.ceil(max / passo) * passo || 1;
+  const bw = w / s.length, gap = Math.max(2, bw * 0.28);
+  const y = v => mT + h - (v / topo) * h;
+  let g = "";
+  for (let v = 0; v <= topo + 1e-9; v += passo) g += `<line x1="${mL}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" class="g-grade"/><text x="${mL - 8}" y="${y(v) + 4}" class="g-eixo" text-anchor="end">${v >= 1000 ? (v / 1000).toLocaleString("pt-BR") + " mil" : v.toLocaleString("pt-BR")}</text>`;
+  const barras = s.map((x, i) => { const x0 = mL + i * bw + gap / 2, bh = Math.max(0, mT + h - y(x.v)), r = Math.min(4, (bw - gap) / 2, bh);
+    const path = bh > 0 ? `M${x0},${mT + h} V${y(x.v) + r} Q${x0},${y(x.v)} ${x0 + r},${y(x.v)} H${x0 + bw - gap - r} Q${x0 + bw - gap},${y(x.v)} ${x0 + bw - gap},${y(x.v) + r} V${mT + h} Z` : "";
+    return `<g class="g-col" data-i="${i}"><rect x="${mL + i * bw}" y="${mT}" width="${bw}" height="${h}" fill="transparent"/>${path ? `<path d="${path}" class="g-barra"/>` : ""}
+      ${i % cadaRot === 0 || i === s.length - 1 ? `<text x="${mL + i * bw + bw / 2}" y="${H - 8}" class="g-eixo" text-anchor="middle">${esc(x.rot)}</text>` : ""}</g>`; }).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de vendas" style="width:100%;height:auto">${g}<line x1="${mL}" x2="${W - 8}" y1="${mT + h}" y2="${mT + h}" class="g-base"/>${barras}</svg><div class="g-dica oculto"></div>
+    <details class="g-tabela"><summary>Ver como tabela</summary><table><tr><th>Período</th><th>Vendas</th><th>Com nota</th><th style="text-align:right">Total</th></tr>${s.map(x => `<tr><td>${esc(x.dica)}</td><td class="num">${x.q}</td><td class="num">${x.nf}</td><td class="num" style="text-align:right">${brl(x.v)}</td></tr>`).join("")}</table></details>`;
+  const dica = el.querySelector(".g-dica");
+  el.querySelectorAll(".g-col").forEach(c => {
+    c.addEventListener("mouseenter", () => { const x = s[c.dataset.i]; c.classList.add("ativo");
+      dica.innerHTML = `<b>${esc(x.dica)}</b><br>${brl(x.v)} · ${x.q} venda(s)${x.nf ? ` · ${x.nf} com nota` : ""}`; dica.classList.remove("oculto"); });
+    c.addEventListener("mousemove", e => { const r = el.getBoundingClientRect(); dica.style.left = Math.min(e.clientX - r.left + 14, r.width - 200) + "px"; dica.style.top = (e.clientY - r.top - 10) + "px"; });
+    c.addEventListener("mouseleave", () => { c.classList.remove("ativo"); dica.classList.add("oculto"); });
+  });
+}
+function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(x || 1))), n = x / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+
+/* ---------- Vendas (consulta, detalhe e reimpressão) ---------- */
+async function painelVendas(){
+  const V = S.pVendas = S.pVendas || { filtro: S.caixa ? "caixa" : "hoje", de: iso(new Date()), ate: iso(new Date()), sel: null };
+  const chip = (k, l) => `<button class="chip ${V.filtro===k?"on":""}" onclick="S.pVendas.filtro='${k}';S.pVendas.sel=null;painelVendas()">${l}</button>`;
+  $("#painelCont").innerHTML = `<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${chip("caixa","Caixa atual")}${chip("hoje","Hoje")}${chip("7","7 dias")}${chip("30","30 dias")}${chip("periodo","Período")}
+      ${V.filtro === "periodo" ? `<input type="date" class="inp" style="width:auto" value="${V.de}" onchange="S.pVendas.de=this.value;painelVendas()" aria-label="De"><span class="muted">até</span><input type="date" class="inp" style="width:auto" value="${V.ate}" onchange="S.pVendas.ate=this.value;painelVendas()" aria-label="Até">` : ""}
+      <span style="flex:1"></span><span class="muted" id="vResumo"></span></div>
+    <div class="duas"><div class="card principal" id="vLista"><div class="muted">Carregando…</div></div><div class="card lateral" id="vDet"><div class="muted">Clique numa venda para ver os itens, os pagamentos e reimprimir.</div></div></div>`;
+  let q = sb.from("vendas").select("id,numero,cliente_nome,documento,total,finalizada_em,status,venda_pagamentos(forma)").eq("status", "finalizada").order("finalizada_em", { ascending: false }).limit(300);
+  const hoje = new Date();
+  if (V.filtro === "caixa") { if (!S.caixa) { $("#vLista").innerHTML = `<div class="muted">O caixa está fechado. Escolha outro filtro.</div>`; return; } q = q.eq("caixa_id", S.caixa.id); }
+  else { const de = V.filtro === "periodo" ? V.de : iso(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - (V.filtro === "hoje" ? 0 : Number(V.filtro) - 1)));
+    const ate = V.filtro === "periodo" ? V.ate : iso(hoje);
+    q = q.gte("finalizada_em", de + "T00:00:00-03:00").lte("finalizada_em", ate + "T23:59:59-03:00"); }
+  const { data, error } = await q;
+  if (error) { $("#vLista").innerHTML = `<div class="muted">Erro: ${esc(error.message)}</div>`; return; }
+  const total = data.reduce((s, v) => s + Number(v.total), 0);
+  $("#vResumo").textContent = `${data.length} venda(s) · ${brl(total)}`;
+  $("#vLista").innerHTML = data.length ? `<div class="scr" style="max-height:560px"><table><tr><th>Nº</th><th>Data / hora</th><th>Cliente</th><th>Doc.</th><th>Pagamento</th><th style="text-align:right">Total</th></tr>
+    ${data.map(v => `<tr style="cursor:pointer;${V.sel===v.id?"background:#EEF4F9":""}" onclick="verVenda('${v.id}')"><td class="num">${v.numero}</td><td>${dataHora(v.finalizada_em)}</td><td>${esc(v.cliente_nome || "")}</td>
+      <td><span class="tag c">${{nfce:"NFC-e",nfe:"NF-e",sem_nota:"Sem nota"}[v.documento]}</span></td><td class="muted">${[...new Set(v.venda_pagamentos.map(p => nomeForma(p.forma)))].join(" + ")}</td>
+      <td class="num" style="text-align:right;font-weight:600">${brl(v.total)}</td></tr>`).join("")}</table></div>` : `<div class="muted">Nenhuma venda nesse período.</div>`;
+  if (V.sel) verVenda(V.sel);
+}
+async function verVenda(id){
+  S.pVendas.sel = id;
+  const { data: v } = await sb.from("vendas").select("*,venda_itens(*),venda_pagamentos(*),caixas(numero)").eq("id", id).single();
+  if (!v) return;
+  S.vendaVista = v;
+  document.querySelectorAll("#vLista tr").forEach(tr => tr.style.background = tr.getAttribute("onclick")?.includes(id) ? "#EEF4F9" : "");
+  $("#vDet").innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div style="font-size:18px;font-weight:700">Venda nº ${v.numero}</div>
+      <div class="muted">${dataHora(v.finalizada_em)} · caixa nº ${v.caixas ? v.caixas.numero : "—"} · ${{nfce:"NFC-e",nfe:"NF-e",sem_nota:"Sem nota"}[v.documento]}</div></div>
+      <button class="btn s" style="white-space:nowrap" onclick="imprimirCupom()">🖨 Reimprimir</button></div>
+    <div class="muted">Cliente: ${esc(v.cliente_nome || "—")}</div>
+    <table>${v.venda_itens.map(i => `<tr><td>${esc(i.descricao)}<div class="muted" style="font-size:12px">${Number(i.quantidade)} × ${brl(i.preco_unitario)}${Number(i.desconto) ? ` · desc. ${brl(i.desconto)}` : ""}</div></td><td class="num" style="text-align:right;white-space:nowrap">${brl(i.total)}</td></tr>`).join("")}</table>
+    <div class="linha"><span>Subtotal</span><span class="num">${brl(v.subtotal)}</span></div>
+    ${Number(v.desconto) ? `<div class="linha"><span>Desconto</span><span class="num">− ${brl(v.desconto)}</span></div>` : ""}
+    ${Number(v.acrescimo) ? `<div class="linha"><span>Valor adicional</span><span class="num">+ ${brl(v.acrescimo)}</span></div>` : ""}
+    <div class="total"><span style="font-weight:600">Total</span><b class="num" style="font-size:22px">${brl(v.total)}</b></div>
+    ${v.venda_pagamentos.map(p => `<div class="linha muted"><span>${nomeForma(p.forma)}</span><span class="num">${brl(p.valor)}</span></div>`).join("")}
+    ${Number(v.troco) ? `<div class="linha"><span>Troco</span><span class="num">${brl(v.troco)}</span></div>` : ""}
+    <div class="muted" style="font-size:12px">A nota fiscal ainda não é emitida. A reimpressão sai como comprovante sem valor fiscal até a emissão ser ligada.</div>`;
+}
+function imprimirCupom(){
+  const v = S.vendaVista; if (!v) return;
+  const c = S.config || {}, linha = (a, b) => `<div class="l"><span>${a}</span><span>${b}</span></div>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Venda ${v.numero}</title><style>
+    @page{size:80mm auto;margin:3mm}body{font:12px/1.35 'Courier New',monospace;width:74mm;margin:0;color:#000}
+    .c{text-align:center}.l{display:flex;justify-content:space-between;gap:6px}hr{border:0;border-top:1px dashed #000;margin:6px 0}b{font-weight:700}.it{margin:3px 0}</style></head><body>
+    <div class="c"><b>${esc(c.nome_fantasia || "MENOR PREÇO AUTO PEÇAS")}</b><br>${esc(c.razao_social || "")}${c.cnpj ? "<br>CNPJ " + esc(fmtDoc(c.cnpj)) : ""}${c.logradouro ? `<br>${esc(c.logradouro)}, ${esc(c.numero || "")} - ${esc(c.bairro || "")}` : ""}<br>${esc(c.municipio || "")}/${esc(c.uf || "")}</div>
+    <hr><div class="c"><b>COMPROVANTE DE VENDA Nº ${v.numero}</b><br>NÃO É DOCUMENTO FISCAL</div><hr>
+    ${v.venda_itens.map(i => `<div class="it">${esc(i.descricao)}${linha(`${Number(i.quantidade)} x ${brl(i.preco_unitario)}`, brl(i.total))}</div>`).join("")}
+    <hr>${linha("Subtotal", brl(v.subtotal))}${Number(v.desconto) ? linha("Desconto", "- " + brl(v.desconto)) : ""}${Number(v.acrescimo) ? linha("Valor adicional", "+ " + brl(v.acrescimo)) : ""}
+    ${linha("<b>TOTAL</b>", "<b>" + brl(v.total) + "</b>")}<hr>
+    ${v.venda_pagamentos.map(p => linha(nomeForma(p.forma), brl(p.valor))).join("")}${Number(v.troco) ? linha("Troco", brl(v.troco)) : ""}
+    <hr>Cliente: ${esc(v.cliente_nome || "Consumidor")}<br>${dataHora(v.finalizada_em)}<br><div class="c" style="margin-top:8px">Obrigado pela preferência!</div>
+    <script>window.onload=()=>{window.print();setTimeout(()=>window.close(),300)}<\/script></body></html>`;
+  const w = window.open("", "_blank", "width=420,height=640"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
+  w.document.write(html); w.document.close();
+}
+async function caixasAnteriores(){
+  const { data: hist } = await sb.from("caixas").select("*").eq("status", "fechado").order("aberto_em", { ascending: false }).limit(60);
+  $("#painelCont").innerHTML = `<div class="card"><div style="font-weight:600;margin-bottom:8px">Caixas anteriores</div>
+    ${(hist || []).length ? `<div class="scr"><table><tr><th>Nº</th><th>Abertura</th><th>Fechamento</th><th>Dinheiro esperado</th><th>Contado</th><th>Diferença</th></tr>
+    ${hist.map(c => { const dif = c.dinheiro_contado == null ? null : Number(c.dinheiro_contado) - Number(c.dinheiro_esperado || 0);
+      return `<tr style="cursor:pointer" onclick="verCaixa('${c.id}')"><td class="num">${c.numero}</td><td>${dataHora(c.aberto_em)}</td><td>${c.fechado_em ? dataHora(c.fechado_em) : ""}</td><td class="num">${brl(c.dinheiro_esperado)}</td><td class="num">${c.dinheiro_contado == null ? "—" : brl(c.dinheiro_contado)}</td>
+      <td>${dif == null ? "" : `<span class="tag ${Math.abs(dif) < 0.01 ? "o" : dif > 0 ? "w" : "d"}">${dif > 0 ? "+" : ""}${brl(dif)}</span>`}</td></tr>`; }).join("")}</table></div>` : `<div class="muted">Nenhum caixa fechado ainda.</div>`}
+    <div id="detCaixa"></div></div>`;
 }
 
 /* ============================== VENDA ============================== */
@@ -706,10 +838,10 @@ function renderItem(){
       ${vendaveis.map(m => `<tr class="${m.ativo ? "" : "inativa"}">
         <td><label class="sw"><input type="checkbox" ${m.ativo ? "checked" : ""} ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','ativo',this.checked)" aria-label="Ativar ${esc(m.marca)} ${esc(m.codigo || "")}"><span></span></label></td>
         <td style="font-weight:600">${esc(m.marca)}</td><td class="num">${esc(m.codigo || "—")}</td>
-        <td><input class="inp peq" style="width:150px" inputmode="numeric" maxlength="14" value="${esc(m.gtin || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','gtin',this.value)" aria-label="EAN"></td>
-        <td><input class="inp peq" style="width:100px" type="number" step="0.01" min="0" value="${m.preco_venda ?? ""}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','preco_venda',this.value)" aria-label="Valor"></td>
+        <td><input class="inp peq" style="width:150px" inputmode="numeric" maxlength="14" placeholder="EAN" value="${esc(m.gtin || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','gtin',this.value)" aria-label="EAN"></td>
+        <td><input class="inp peq" style="width:100px" type="number" step="0.01" min="0" placeholder="VALOR" value="${m.preco_venda ?? ""}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','preco_venda',this.value)" aria-label="Valor"></td>
         ${contaEst ? `<td class="num">${Number(m.estoque_prateleira||0)}${Number(m.estoque_excesso) ? " + " + Number(m.estoque_excesso) + " exc." : ""}</td>` : ""}
-        <td><input class="inp peq" style="width:100%;min-width:180px" value="${esc(m.observacao || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','observacao',this.value)" aria-label="Observação"></td></tr>`).join("")}
+        <td><input class="inp peq" style="width:100%;min-width:180px" placeholder="OBSERVAÇÃO" value="${esc(m.observacao || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','observacao',this.value)" aria-label="Observação"></td></tr>`).join("")}
       </table></div>` : ""}
     ${S.aba === "apl" ? `<div class="scr" style="max-height:420px;border:1px solid var(--linha);border-radius:8px"><table><tr><th>Montadora</th><th>Modelo</th><th>Anos</th><th>Obs.</th></tr>${aplic || '<tr><td colspan="4" class="muted">Sem aplicação cadastrada.</td></tr>'}</table></div>` : ""}
     ${S.aba === "ref" ? `<div class="muted" style="font-size:13px">Códigos que só servem de referência (ORIGINAL, montadoras…). Não vão para a venda.</div><div class="scr" style="max-height:420px;border:1px solid var(--linha);border-radius:8px"><table><tr><th>Marca</th><th>Códigos</th></tr>${Object.entries(porMarca).map(([m,c]) => `<tr><td style="font-weight:600">${esc(m)}</td><td class="num">${c.map(esc).join(", ")}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Nenhum código de referência.</td></tr>'}</table></div>` : ""}
@@ -737,9 +869,10 @@ async function salvarMarca(id, campo, v){
 function formFiscal(it){
   const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
   return `<div class="fiscal">
-    <div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas; confirme com o contador)</span></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas)</span></div>
+      ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo (Extras)</span>`}</div>
     <div class="grade2">
-      <label>NCM (8 dígitos)<input class="inp" id="fNcm" inputmode="numeric" maxlength="10" value="${esc(it.ncm || "")}"></label>
+      <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" inputmode="numeric" maxlength="10" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
       <label>CEST (só com ST)<input class="inp" id="fCest" inputmode="numeric" maxlength="9" value="${esc(it.cest || "")}"></label>
       <label>CSOSN<select class="inp" id="fCsosn">${op("","—",it.csosn)}${op("102","102 · sem permissão de crédito",it.csosn)}${op("500","500 · ICMS-ST já recolhido",it.csosn)}${op("101","101",it.csosn)}${op("103","103",it.csosn)}${op("300","300 · imune",it.csosn)}${op("400","400 · não tributada",it.csosn)}${op("900","900 · outros",it.csosn)}</select></label>
       <label>CFOP dentro de GO<select class="inp" id="fCfop">${op("","—",it.cfop_estadual)}${op("5102","5102 · venda normal",it.cfop_estadual)}${op("5405","5405 · venda com ST",it.cfop_estadual)}</select></label>
@@ -750,9 +883,15 @@ function formFiscal(it){
       <label class="${S.config.controla_estoque ? "" : "oculto"}">Estoque máximo<input class="inp" id="fMax" type="number" min="0" value="${it.estoque_max ?? ""}"></label>
     </div>
     <label style="flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--texto)" class="${S.config.controla_estoque ? "" : "oculto"}"><input type="checkbox" id="fCtrl" ${it.controla_estoque ? "checked" : ""}> Contar o estoque deste item (desmarque para lâmpadas, fusíveis…)</label>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados do item</button>
+    <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados próprios deste item</button>
       <span class="muted">Valores, EAN e observações de cada marca ficam na aba "Marcas e códigos".</span></div>
   </div>`;
+}
+async function voltarPadrao(){
+  const { error } = await sb.from("itens").update({ fiscal_proprio: false }).eq("id", S.item.id);
+  if (error) return toast("Erro: " + error.message);
+  await sb.rpc("aplicar_perfis_fiscais"); toast("O item voltou a usar o padrão do tipo."); abrirItem(S.item.id);
 }
 async function salvarFiscal(){
   const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
@@ -761,7 +900,7 @@ async function salvarFiscal(){
   const num = v => v === "" ? null : Number(v);
   const up = { ncm: ncm || null, cest: cest || null, csosn: $("#fCsosn").value || null, cfop_estadual: $("#fCfop").value || null,
     cfop_interestadual: $("#fCfop6").value || null, origem: Number($("#fOrig").value), unidade: ($("#fUn").value || "UN").toUpperCase(),
-    estoque_min: num($("#fMin").value), estoque_max: num($("#fMax").value), controla_estoque: $("#fCtrl").checked, atualizado_em: new Date().toISOString() };
+    estoque_min: num($("#fMin").value), estoque_max: num($("#fMax").value), controla_estoque: $("#fCtrl").checked, fiscal_proprio: true, atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("itens").update(up).eq("id", S.item.id);
   if (error) return toast("Não salvou: " + error.message);
   Object.assign(S.item, up); toast("Dados do item salvos."); renderItem();
@@ -826,7 +965,7 @@ function renderLateral(){
   $("#lateral").innerHTML = `
   ${cx ? "" : `<div class="card" style="border:2px solid #D97706;background:#FFFBF2;display:flex;flex-direction:column;gap:8px">
     <div style="font-weight:700;color:#B45309">Caixa fechado</div><div class="muted">Só é possível fazer venda ou devolução com o caixa aberto.</div>
-    <button class="btn p" onclick="ir('caixa')">Abrir o caixa</button></div>`}
+    <button class="btn p" onclick="irCaixa()">Abrir o caixa</button></div>`}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div style="font-weight:600">Cliente</div>
     <button class="inp" style="text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center" onclick="abrirModalCliente()"><span>${esc(V.clienteNome)}</span><span class="muted">trocar</span></button>
@@ -919,13 +1058,13 @@ async function telaCaixa(){
   const cx = S.caixa;
   if (!cx) {
     const { data: hist } = await sb.from("caixas").select("*").eq("status", "fechado").order("aberto_em", { ascending: false }).limit(15);
-    $("#tela").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:520px">
+    ($("#painelCont") || $("#tela")).innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:520px">
         <div style="font-size:18px;font-weight:700">Caixa fechado</div>
         <div class="muted">Abra o caixa para começar a vender. Vendas e devoluções só funcionam com o caixa aberto.</div>
         <label class="lbl" for="trocoIni">Troco inicial (R$)</label>
         <input id="trocoIni" class="inp" style="width:160px" type="number" step="0.01" min="0" value="0.00">
         <button class="btn p" onclick="abrirCaixa()">Abrir caixa</button></div>
-      <div class="card"><div style="font-weight:600;margin-bottom:8px">Caixas anteriores</div>
+      <div class="card oculto"><div style="font-weight:600;margin-bottom:8px">Caixas anteriores</div>
         ${(hist || []).length ? `<div class="scr"><table><tr><th>Nº</th><th>Abertura</th><th>Fechamento</th><th>Dinheiro esperado</th><th>Contado</th><th>Diferença</th></tr>
         ${hist.map(c => { const dif = c.dinheiro_contado == null ? null : Number(c.dinheiro_contado) - Number(c.dinheiro_esperado || 0);
           return `<tr style="cursor:pointer" onclick="verCaixa('${c.id}')"><td class="num">${c.numero}</td><td>${dataHora(c.aberto_em)}</td><td>${c.fechado_em ? dataHora(c.fechado_em) : ""}</td><td class="num">${brl(c.dinheiro_esperado)}</td><td class="num">${c.dinheiro_contado == null ? "—" : brl(c.dinheiro_contado)}</td>
@@ -973,14 +1112,14 @@ async function desenharCaixa(cx, aberto){
         : (cx.dinheiro_contado != null ? `<div class="card"><div class="linha"><span>Contado</span><b class="num">${brl(cx.dinheiro_contado)}</b></div><div class="linha"><span>Diferença</span><b class="num">${brl(Number(cx.dinheiro_contado) - Number(cx.dinheiro_esperado || 0))}</b></div></div>` : "")}
       </div>
     </div>`;
-  if (aberto) $("#tela").innerHTML = html; else $("#detCaixa").innerHTML = `<div style="margin-top:16px;display:flex;flex-direction:column;gap:14px">${html}</div>`;
+  if (aberto) ($("#painelCont") || $("#tela")).innerHTML = html; else $("#detCaixa").innerHTML = `<div style="margin-top:16px;display:flex;flex-direction:column;gap:14px">${html}</div>`;
 }
 async function verCaixa(id){ const { data } = await sb.from("caixas").select("*").eq("id", id).single(); if (data) desenharCaixa(data, false); }
 async function abrirCaixa(){
   const troco = Math.max(0, Number($("#trocoIni").value) || 0);
   const { error } = await sb.from("caixas").insert({ troco_inicial: troco });
   if (error) return toast(error.code === "23505" ? "Já existe um caixa aberto." : "Não foi possível abrir: " + error.message);
-  toast("Caixa aberto."); await carregarCaixa(); atualizarStatusCaixa(); telaCaixa();
+  toast("Caixa aberto."); await carregarCaixa(); atualizarStatusCaixa(); telaPainel();
 }
 async function movCaixa(tipo){
   const valor = Number($("#movValor").value), motivo = $("#movMotivo").value.trim();
@@ -988,7 +1127,7 @@ async function movCaixa(tipo){
   if (!motivo) return toast("Informe o motivo.");
   const { error } = await sb.from("caixa_movimentos").insert({ caixa_id: S.caixa.id, tipo, valor, motivo });
   if (error) return toast("Não salvou: " + error.message);
-  toast(tipo === "saida" ? "Saída registrada." : "Entrada registrada."); telaCaixa();
+  toast(tipo === "saida" ? "Saída registrada." : "Entrada registrada."); telaPainel();
 }
 async function fecharCaixa(esperado){
   const v = $("#contado").value;
@@ -996,7 +1135,7 @@ async function fecharCaixa(esperado){
   const { error } = await sb.from("caixas").update({ status: "fechado", fechado_em: new Date().toISOString(), fechado_por: (await sb.auth.getUser()).data.user.id,
     dinheiro_esperado: Math.round(esperado * 100) / 100, dinheiro_contado: v === "" ? null : Number(v) }).eq("id", S.caixa.id);
   if (error) return toast("Não foi possível fechar: " + error.message);
-  S.caixa = null; atualizarStatusCaixa(); toast("Caixa fechado."); telaCaixa();
+  S.caixa = null; atualizarStatusCaixa(); toast("Caixa fechado."); telaPainel();
 }
 function atualizarStatusCaixa(){
   const el = $("#tagCaixa"); if (!el) return;
@@ -1070,8 +1209,13 @@ async function salvarCliente(usarNaVenda, id){
   if (usarNaVenda) escolherCliente(data.id, data.nome);
   else { S.clientes.sel = data; S.clientes.novo = false; listarClientes(); }
 }
+function telaCadastros(){
+  S.cadAba = S.cadAba || "cli";
+  $("#tela").innerHTML = `<div class="abas-painel">${[["cli","Clientes"],["dist","Distribuidores"]].map(([k,l]) => `<button class="aba ${S.cadAba===k?"on":""}" onclick="S.cadAba='${k}';telaCadastros()">${l}</button>`).join("")}</div><div id="cadCont"></div>`;
+  S.cadAba === "dist" ? telaDist() : telaClientes();
+}
 function telaClientes(){
-  $("#tela").innerHTML = `<div class="duas">
+  $("#cadCont").innerHTML = `<div class="duas">
     <div class="card principal" style="gap:0">
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">
         <input class="inp" style="flex:1 1 220px" id="qCli" aria-label="Buscar cliente" placeholder="Buscar por nome, CPF/CNPJ ou telefone" value="${esc(S.clientes.q)}">
@@ -1117,7 +1261,7 @@ function renderDetCli(){
 
 /* ============================== DISTRIBUIDORES ============================== */
 async function telaDist(){
-  $("#tela").innerHTML = `<div class="card">
+  $("#cadCont").innerHTML = `<div class="card">
     <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:12px;align-items:center"><div style="font-weight:600">Distribuidores e fornecedores</div><button class="btn p" onclick="S.dist.novo=!S.dist.novo;telaDist()">${S.dist.novo ? "Cancelar" : "Novo distribuidor"}</button></div>
     ${S.dist.novo ? `<div class="form-cad" style="margin-bottom:12px"><div class="grade2">
       <input class="inp" id="dNome" placeholder="Nome / razão social *" aria-label="Nome"><input class="inp" id="dCnpj" placeholder="CNPJ" inputmode="numeric" aria-label="CNPJ">
@@ -1166,9 +1310,16 @@ async function salvarPrefs(k, v){
   aplicarPrefs(); telaExtras();
 }
 function telaExtras(){
+  S.extrasAba = S.extrasAba || "funcoes";
+  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais por tipo de item"]);
+  $("#tela").innerHTML = `<div class="abas-painel">${abas.map(([k,l]) => `<button class="aba ${S.extrasAba===k?"on":""}" onclick="S.extrasAba='${k}';telaExtras()">${l}</button>`).join("")}</div><div id="extrasCont" style="display:flex;flex-direction:column;gap:14px"></div>`;
+  if (S.extrasAba === "fiscal") return extrasFiscal();
+  extrasGeral();
+}
+function extrasGeral(){
   const on = !!S.config.controla_estoque, p = prefs(), ger = gerente();
   const chip = (on2, l, fn, dis) => `<button class="chip ${on2?"on":""}" ${dis?"disabled":""} onclick="${fn}">${l}</button>`;
-  $("#tela").innerHTML = `
+  $("#extrasCont").innerHTML = (S.extrasAba === "interface" ? "" : `
   <div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:900px">
     <div style="font-weight:700;font-size:17px">Funções</div>
     <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center">
@@ -1178,7 +1329,7 @@ function telaExtras(){
     </div>
     ${!ger ? '<div class="muted">Só o gerente muda as funções.</div>' : ""}
     <div class="muted" style="font-size:12px">Novas opções deste tipo vão aparecendo aqui conforme o sistema cresce.</div>
-  </div>
+  </div>`) + (S.extrasAba !== "interface" ? "" : `
   <div class="card" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
     <div style="font-weight:700;font-size:17px">Interface</div>
     <div><div class="lbl" style="margin-bottom:6px">Cor principal</div>
@@ -1188,7 +1339,7 @@ function telaExtras(){
     <div><div class="lbl" style="margin-bottom:6px">Tamanho do texto</div>
       <div style="display:flex;gap:8px">${chip(p.texto==="normal","Normal","salvarPrefs('texto','normal')")}${chip(p.texto==="grande","Grande","salvarPrefs('texto','grande')")}</div></div>
     <div class="muted" style="font-size:12px">${ger ? "As escolhas do gerente valem para todos os aparelhos." : "As escolhas valem para este aparelho."}</div>
-  </div>`;
+  </div>`);
 }
 async function trocarEstoque(novo){
   if (novo === !!S.config.controla_estoque) return;
@@ -1196,6 +1347,70 @@ async function trocarEstoque(novo){
   const { error } = await sb.from("config").update({ controla_estoque: novo, atualizado_em: new Date().toISOString() }).eq("id", true);
   if (error) return toast("Não foi possível alterar: " + error.message);
   S.config.controla_estoque = novo; toast(novo ? "Controle de estoque ligado." : "Controle de estoque desligado."); ir("extras");
+}
+
+/* ---------- Extras › Dados fiscais por tipo de item ---------- */
+async function extrasFiscal(alvo){
+  const [{ data: gs }, { data: pfs }, { count: nNcm }] = await Promise.all([sb.rpc("grupos_fiscal"), sb.from("perfis_fiscais").select("*"), sb.from("ncm").select("*", { count: "exact", head: true })]);
+  S.pf = Object.fromEntries((pfs || []).map(p => [p.grupo + "|" + p.subgrupo, p]));
+  const porGrupo = {}; (gs || []).forEach(g => (porGrupo[g.grupo] = porGrupo[g.grupo] || []).push(g));
+  const resumo = p => p ? `<span class="num">${p.ncm ? p.ncm.replace(/(\d{4})(\d{2})(\d{2})/, "$1.$2.$3") : "sem NCM"}</span> · CSOSN ${esc(p.csosn || "—")} · CFOP ${esc(p.cfop_estadual || "—")}${p.cest ? " · CEST " + esc(p.cest) : ""}` : `<span class="muted">sem padrão</span>`;
+  const linha = (grupo, sub, itens, semNcm, prop, rot) => { const k = grupo + "|" + sub, p = S.pf[k], ab = S.pfAberto === k;
+    return `<tr class="${ab ? "pf-aberto" : ""}"><td>${rot}</td><td class="num">${itens}</td><td>${semNcm ? `<span class="tag d">${semNcm}</span>` : '<span class="tag o">0</span>'}</td><td>${resumo(p)}</td>
+      <td style="text-align:right"><button class="btn s" onclick="S.pfAberto=${ab ? "null" : `'${k.replace(/'/g, "\\'")}'`};extrasFiscal()">${ab ? "Fechar" : p ? "Editar" : "Definir"}</button></td></tr>
+      ${ab ? `<tr><td colspan="5">${formPerfil(grupo, sub, p, itens - prop)}</td></tr>` : ""}`; };
+  (alvo || $("#extrasCont")).innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-weight:700;font-size:17px">Dados fiscais por tipo de item</div>
+    <div class="muted">Defina NCM, CEST, CSOSN, CFOP, origem e unidade uma vez por subgrupo (ou para o grupo inteiro) e o sistema aplica em todos os itens daquele tipo. Itens que você editou à mão ficam com os dados próprios. Confirme os códigos com o seu contador.</div>
+    ${nNcm ? `<div class="muted">Tabela oficial de NCM carregada: ${nNcm.toLocaleString("pt-BR")} códigos (o campo NCM sugere enquanto você digita).</div>`
+      : `<div class="msg" style="font-size:13px">A tabela oficial de NCM ainda não foi carregada, então o campo não sugere códigos. Baixe o arquivo JSON da Tabela NCM no Portal Único Siscomex (Classif) e me envie, que eu preparo a importação.</div>`}
+    <div class="scr"><table><tr><th>Tipo de item</th><th>Itens</th><th>Sem NCM</th><th>Padrão definido</th><th></th></tr>
+    ${Object.entries(porGrupo).map(([g, subs]) => {
+      const tot = subs.reduce((s, x) => s + Number(x.itens), 0), sem = subs.reduce((s, x) => s + Number(x.sem_ncm), 0), prop = subs.reduce((s, x) => s + Number(x.proprios), 0);
+      return linha(g, "", tot, sem, prop, `<b>${esc(g)}</b> <span class="muted">(grupo inteiro)</span>`) +
+        subs.filter(x => x.subgrupo).map(x => linha(g, x.subgrupo, Number(x.itens), Number(x.sem_ncm), Number(x.proprios), `<span style="padding-left:16px;display:inline-block">› ${esc(x.subgrupo)}</span>`)).join("");
+    }).join("")}</table></div></div>`;
+}
+function formPerfil(grupo, sub, p, alcance){
+  p = p || {};
+  const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
+  return `<div class="fiscal" style="margin:4px 0 10px">
+    <div style="font-weight:600">${esc(grupo)}${sub ? " › " + esc(sub) : " (grupo inteiro: vale para os subgrupos sem padrão próprio)"}</div>
+    <div class="grade2">
+      <label>NCM (8 dígitos)<input class="inp" id="pNcm" list="listaNcm" inputmode="numeric" maxlength="10" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="ex.: 84212300"></label>
+      <label>CEST (só com ST)<input class="inp" id="pCest" inputmode="numeric" maxlength="9" value="${esc(p.cest || "")}" placeholder="ex.: 0100700"></label>
+      <label>CSOSN<select class="inp" id="pCsosn">${op("","—",p.csosn)}${op("102","102 · sem permissão de crédito",p.csosn)}${op("500","500 · ICMS-ST já recolhido",p.csosn)}${op("101","101",p.csosn)}${op("103","103",p.csosn)}${op("300","300 · imune",p.csosn)}${op("400","400 · não tributada",p.csosn)}${op("900","900 · outros",p.csosn)}</select></label>
+      <label>CFOP dentro de GO<select class="inp" id="pCfop">${op("","—",p.cfop_estadual)}${op("5102","5102 · venda normal",p.cfop_estadual)}${op("5405","5405 · venda com ST",p.cfop_estadual)}</select></label>
+      <label>CFOP fora de GO<select class="inp" id="pCfop6">${op("","—",p.cfop_interestadual)}${op("6102","6102",p.cfop_interestadual)}${op("6403","6403",p.cfop_interestadual)}${op("6404","6404",p.cfop_interestadual)}</select></label>
+      <label>Origem<select class="inp" id="pOrig">${op(0,"0 · Nacional",p.origem ?? 0)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
+      <label>Unidade<input class="inp" id="pUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
+    </div>
+    <div id="ncmDesc" class="muted" style="font-size:12px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarPerfil(${esc(JSON.stringify(grupo))}, ${esc(JSON.stringify(sub))})">Salvar e aplicar nos itens</button>
+      <span class="muted">Vai valer para até ${alcance} item(ns) deste tipo que não têm dados próprios.</span></div>
+  </div><datalist id="listaNcm"></datalist>`;
+}
+let ncmSeq = 0;
+async function sugerirNcm(v){
+  const d = soDig(v), t = String(v).trim(), seq = ++ncmSeq;
+  if (d.length < 2 && t.length < 3) return;
+  let q = sb.from("ncm").select("codigo,descricao").limit(15);
+  q = d.length >= 2 && d.length === t.replace(/\D/g, "").length ? q.like("codigo", d + "%") : q.ilike("descricao", `%${t}%`);
+  const { data } = await q; if (seq !== ncmSeq) return;
+  const dl = document.getElementById("listaNcm"); if (dl) dl.innerHTML = (data || []).map(n => `<option value="${n.codigo}">${esc(n.descricao.slice(0, 90))}</option>`).join("");
+  const ex = (data || []).find(n => n.codigo === d), box = document.getElementById("ncmDesc"); if (box) box.textContent = ex ? ex.descricao : "";
+}
+async function salvarPerfil(grupo, sub){
+  const ncm = soDig($("#pNcm").value), cest = soDig($("#pCest").value);
+  if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
+  if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
+  const reg = { grupo, subgrupo: sub, ncm: ncm || null, cest: cest || null, csosn: $("#pCsosn").value || null, cfop_estadual: $("#pCfop").value || null,
+    cfop_interestadual: $("#pCfop6").value || null, origem: Number($("#pOrig").value), unidade: ($("#pUn").value || "UN").toUpperCase(), atualizado_em: new Date().toISOString() };
+  const { error } = await sb.from("perfis_fiscais").upsert(reg, { onConflict: "grupo,subgrupo" });
+  if (error) return toast("Não salvou: " + error.message);
+  const { data: n, error: e2 } = await sb.rpc("aplicar_perfis_fiscais");
+  if (e2) return toast("Salvo, mas não aplicou: " + e2.message);
+  toast(`Padrão salvo · ${n} item(ns) atualizado(s).`); S.pfAberto = null; extrasFiscal();
 }
 
 /* ============================== FUNCIONÁRIOS ============================== */
