@@ -119,6 +119,29 @@ body.menu-claro .menu .logo small,body.menu-claro .menu .rodape,body.menu-claro 
 body.menu-claro .menu .rodape button{color:var(--azul)}
 body.texto-grande .app{zoom:1.12}
 
+.linha-busca{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.seta{flex:none;width:30px;height:30px;border:0;background:transparent;color:var(--suave);font-size:16px;border-radius:6px;transition:transform .15s;padding:0}
+.seta.aberta{transform:rotate(90deg)}
+.seta:hover{background:#F0F2F5}
+.res.desat{background:#FAFAFB;opacity:.8}
+.res.desat .t b{color:var(--suave)}
+.res.desat-est{border-left:4px solid #D97706;background:#FFFBF2}
+.res.desat-est .t b{color:#B45309}
+.btn-add[disabled]{background:#EEF0F3;border-color:var(--borda2);color:var(--suave);cursor:not-allowed}
+.modal.cat .cat-card{width:1150px;max-width:100%;height:92vh;max-height:92vh;padding:18px}
+.cat-filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.cat-lista{overflow:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.cat-item,.cat-grupo{border:1px solid var(--borda);border-radius:10px;background:#fff}
+.cat-grupo{border-left:4px solid #C0392B}
+.cat-item.desat-est{border-left:4px solid #D97706}
+.cat-item.desat-est .cat-tit b{color:#B45309}
+.cat-tit{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 14px;color:var(--texto)}
+.cat-tit b{display:block;font-size:15px}
+.cat-tit span{display:block;font-size:12px;color:var(--suave);margin-top:2px}
+.cat-grupo .cat-item{margin:0 10px 8px}
+.cat-det{padding:0 14px 14px}
+mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
+
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(18,32,46,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
 .modal .card{width:560px;max-width:100%;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
@@ -311,12 +334,14 @@ function telaVenda(){
   <div class="duas">
     <div class="principal">
       <div class="card" id="boxBusca">
-        <label class="lbl" for="busca">Buscar item (código de qualquer marca, referência, nome ou aplicação)</label>
-        <div style="display:flex;gap:8px;margin-top:6px">
-          <input id="busca" class="inp" placeholder="ex.: PSL340, W1323, 3PK670, palio 1.6" autocomplete="off" value="${esc(S.busca.q)}">
-          <select id="modoBusca" class="inp" style="width:auto" aria-label="Tipo de busca"><option value="codigo">Código / nome</option><option value="veiculo">Aplicação (carro)</option></select>
+        <div class="linha-busca">
+          <div style="flex:3 1 220px"><label class="lbl" for="busca">Código (qualquer marca ou referência)</label>
+            <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340, 0986B00015" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
+          <div style="flex:2 1 170px"><label class="lbl" for="buscaEan">EAN / código de barras</label>
+            <input id="buscaEan" class="inp" style="margin-top:6px" inputmode="numeric" placeholder="bipe ou digite o EAN" autocomplete="off" value="${esc(S.busca.tipo === "ean" ? S.busca.q : "")}"></div>
+          <div style="flex:0 0 auto;align-self:flex-end"><button class="btn" onclick="abrirCatalogo()" title="Pesquisa completa do catálogo: título, aplicação, ano, grupo…">🚗 Aplicação / catálogo</button></div>
         </div>
-        <div class="muted" id="contaItens" style="margin:8px 0 2px">Digite pelo menos 3 letras ou números.</div>
+        <div class="muted" id="contaItens" style="margin:8px 0 2px">Digite um código ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”.</div>
         <div id="resultados"></div>
       </div>
       <div id="boxItem" class="oculto"></div>
@@ -327,82 +352,270 @@ function telaVenda(){
     </div>
     <div class="lateral" id="lateral"></div>
   </div>
-  <div id="modalCli"></div>`;
-  const inp = $("#busca"), modo = $("#modoBusca");
-  if (S.busca.modo) modo.value = S.busca.modo;
-  const roda = debounce(() => buscar(inp.value, modo.value), 300);
-  inp.addEventListener("input", roda);
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscar(inp.value, modo.value); } });
-  modo.onchange = () => buscar(inp.value, modo.value);
+  <div id="modalCli"></div><div id="catalogo"></div>`;
+  const inp = $("#busca"), ean = $("#buscaEan");
+  inp.addEventListener("input", debounce(() => buscarCodigo(inp.value), 300));
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarCodigo(inp.value); } });
+  ean.addEventListener("input", debounce(() => { const v = soDig(ean.value); if (v.length >= 8) buscarEan(v, false); }, 400));
+  ean.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); const v = soDig(ean.value); if (v) buscarEan(v, true); } });
   if (S.busca.lista.length) renderResultados();
   if (S.item) abrirItem(S.item.id);
-  renderLinhas(); renderLateral();
+  renderLinhas(); renderLateral(); atualizarCarrinho();
   if (!S.venda.clienteDefinido && !S.venda.itens.length) abrirModalCliente();
   else setTimeout(() => inp.focus(), 30);
 }
 
+/* ---------- leitor de código de barras: digitação muito rápida terminando em Enter ---------- */
+const leitor = { buf: "", t: 0 };
+document.addEventListener("keydown", e => {
+  if (S.tela !== "venda" || $("#modalCli .modal") || document.querySelector("#catalogo .cat")) return;
+  const agora = performance.now();
+  if (e.key === "Enter") {
+    const cod = leitor.buf; leitor.buf = "";
+    if (cod.length >= 8 && /^\d+$/.test(cod) && e.target.id !== "buscaEan") {
+      e.preventDefault(); e.stopPropagation();
+      if (e.target.tagName === "INPUT") e.target.value = e.target.value.replace(cod, "");
+      buscarEan(cod, true);
+    }
+    return;
+  }
+  if (/^\d$/.test(e.key)) { leitor.buf = (agora - leitor.t < 60 ? leitor.buf : "") + e.key; leitor.t = agora; }
+  else if (e.key.length === 1) leitor.buf = "";
+}, true);
+
 let buscaSeq = 0;
 const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao";
-async function buscar(q, modo){
-  q = q.trim(); S.busca.q = q; S.busca.modo = modo;
-  if ((modo === "codigo" ? norm(q).length : q.length) < 3) { S.busca.lista = []; renderResultados(); return; }
-  const seq = ++buscaSeq;
+const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id)`;
+async function carregarLista(ids){
+  if (!ids.length) return [];
+  const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
+  const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
+  const lista = ids.map(id => por[id]).filter(Boolean);
+  lista.forEach(it => { it.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999)); itensCache[it.id] = it; });
+  // ativos primeiro; depois "desativado em estoque"; por último os desativados
+  const peso = it => it.ativo ? 0 : it.desativado_em_estoque ? 1 : 2;
+  return lista.map((it, i) => [it, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
+function novaBusca(tipo, q){ S.busca = { tipo, q, lista: [], abertos: {}, fechados: {}, modo: S.busca.modo }; }
+async function buscarCodigo(q){
+  q = q.trim();
+  if (norm(q).length < 2) { novaBusca("codigo", q); renderResultados(); return; }
+  const seq = ++buscaSeq; novaBusca("codigo", q);
   $("#contaItens").textContent = "Buscando…";
-  const fn = modo === "veiculo" ? "buscar_por_veiculo" : "buscar_itens";
-  const { data, error } = await sb.rpc(fn, { p_q: q, p_limite: 40, p_so_ativos: true });
+  const { data, error } = await sb.rpc("buscar_codigo", { p_q: q, p_limite: 40 });
   if (seq !== buscaSeq) return;
   if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
-  const ids = data.map(r => r.item_id);
-  let lista = [];
-  if (ids.length) {
-    const r = await sb.from("itens").select(`id,titulo,referencia,grupo,subgrupo,controla_estoque,ncm,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id)`).in("id", ids);
-    if (seq !== buscaSeq) return;
-    const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
-    lista = ids.map(id => por[id]).filter(Boolean);
-    lista.forEach(it => { it.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999)); itensCache[it.id] = it; });
-  }
-  S.busca.lista = lista; S.busca.abertos = {};
+  const lista = await carregarLista(data.map(r => r.item_id));
+  if (seq !== buscaSeq) return;
+  S.busca.lista = lista; renderResultados();
+}
+async function buscarEan(ean, adicionar){
+  const seq = ++buscaSeq;
+  const { data, error } = await sb.from("item_marcas").select("id,item_id,ativo,vende").eq("gtin", ean);
+  if (seq !== buscaSeq) return;
+  if (error) return toast("Erro na busca: " + error.message);
+  const ms = (data || []).filter(m => m.vende);
+  if (!ms.length) { toast(`Nenhuma marca com o EAN ${ean} cadastrado.`); aviso(`EAN ${ean} não está cadastrado em nenhuma marca. Cadastre o EAN na aba "Marcas e códigos" do item.`); return; }
+  novaBusca("ean", ean);
+  S.busca.lista = await carregarLista([...new Set(ms.map(m => m.item_id))]);
+  const eanEl = $("#buscaEan"); if (eanEl) eanEl.value = ean;
+  const cod = $("#busca"); if (cod) cod.value = "";
   renderResultados();
+  if (adicionar) {
+    const m = ms.find(x => x.ativo) || ms[0], it = itensCache[m.item_id];
+    if (!it.ativo && !it.desativado_em_estoque) { toast("Item desativado: não pode ser vendido."); return; }
+    if (ms.length > 1) toast(`Atenção: o EAN ${ean} está em ${ms.length} marcas. Adicionei a primeira.`);
+    addItem(it.id, m.id);
+    if (eanEl) { eanEl.value = ""; }
+  }
+}
+async function mostrarItemNaBusca(id){
+  novaBusca("item", "");
+  S.busca.lista = await carregarLista([id]);
+  S.item = null; $("#boxItem").classList.add("oculto"); $("#boxBusca").classList.remove("oculto");
+  $("#busca").value = ""; $("#buscaEan").value = "";
+  renderResultados(); window.scrollTo(0, 0);
 }
 const itensCache = {};
 const ICONE_ABRIR = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>`;
 function marcasDeVenda(it){ return it.item_marcas.filter(m => m.ativo && m.vende); }
+function vendavel(it){ return it.ativo || it.desativado_em_estoque; }
 function renderResultados(){
-  const L = S.busca.lista;
-  $("#contaItens").innerHTML = !S.busca.q ? "Digite pelo menos 3 letras ou números." :
-    L.length ? `${L.length}${L.length>=40?"+":""} item(ns) encontrado(s).` : `Nada encontrado para “${esc(S.busca.q)}”.`;
-  const termo = S.busca.modo === "codigo" ? norm(S.busca.q) : "";
+  const B = S.busca, L = B.lista;
+  const ativos = L.filter(i => i.ativo).length;
+  $("#contaItens").innerHTML = !B.q && B.tipo !== "item" ? "Digite um código ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”." :
+    B.tipo === "item" ? "Item escolhido no catálogo." :
+    L.length ? `${L.length}${L.length >= 40 ? "+" : ""} item(ns) para “${esc(B.q)}”${L.length > ativos ? ` · ${L.length - ativos} desativado(s) no fim da lista` : ""}.` : `Nada encontrado para “${esc(B.q)}”.`;
+  const termo = B.tipo === "codigo" ? norm(B.q) : "";
   const contaEst = !!S.config.controla_estoque;
   $("#resultados").innerHTML = L.map(it => {
-    const ms = marcasDeVenda(it), aberto = S.busca.abertos[it.id], LIM = 6;
-    // a marca do código buscado vai para o topo
-    const ord = [...ms].sort((a,b) => (b.codigo_norm === termo) - (a.codigo_norm === termo));
-    const vis = aberto ? ord : ord.slice(0, LIM);
-    const contaItem = contaEst && it.controla_estoque;
-    return `<div class="res">
+    const ms = marcasDeVenda(it), todas = B.abertos[it.id];
+    const fechado = B.fechados[it.id] ?? !it.ativo;    // desativados vêm encolhidos
+    // filtra pelas marcas que casam com a busca (exato em destaque; parecido sem destaque)
+    let casam = [];
+    if (B.tipo === "codigo" && termo) casam = ms.filter(m => (m.codigo_norm || "").includes(termo))
+      .sort((a, b) => (b.codigo_norm === termo) - (a.codigo_norm === termo) || (b.codigo_norm.startsWith(termo)) - (a.codigo_norm.startsWith(termo)));
+    if (B.tipo === "ean") casam = ms.filter(m => m.gtin === B.q);
+    const vis = todas || !casam.length ? ms : casam;
+    const contaItem = contaEst && it.controla_estoque, pode = vendavel(it);
+    const cls = !it.ativo ? (it.desativado_em_estoque ? "res desat-est" : "res desat") : "res";
+    return `<div class="${cls}">
       <div class="res-cab">
-        <div class="t"><b>${esc(it.titulo)}</b><span>Ref. ${esc(it.referencia)}${it.subgrupo ? " · " + esc(it.subgrupo) : it.grupo ? " · " + esc(it.grupo) : ""}</span></div>
+        <button class="seta ${fechado ? "" : "aberta"}" onclick="S.busca.fechados['${it.id}']=${!fechado};renderResultados()" aria-expanded="${!fechado}" aria-label="${fechado ? "Mostrar" : "Esconder"} as marcas de ${esc(it.titulo)}">▸</button>
+        <div class="t" onclick="S.busca.fechados['${it.id}']=${!fechado};renderResultados()" style="cursor:pointer"><b>${!it.ativo && it.desativado_em_estoque ? "📦 " : ""}${esc(it.titulo)}</b>
+          <span>Ref. ${esc(it.referencia)}${it.subgrupo ? " · " + esc(it.subgrupo) : it.grupo ? " · " + esc(it.grupo) : ""} · ${ms.length} marca(s)</span></div>
+        ${!it.ativo ? `<span class="tag ${it.desativado_em_estoque ? "w" : "d"}">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
         ${it.ncm && it.csosn && it.cfop_estadual ? "" : '<span class="tag d" title="Falta NCM, CSOSN ou CFOP">fiscal</span>'}
         <button class="btn-ico" onclick="abrirItem('${it.id}')" title="Abrir o item completo" aria-label="Abrir o item completo: ${esc(it.titulo)}">${ICONE_ABRIR}</button>
       </div>
-      ${ms.length ? `<table class="mt res-marcas">${vis.map(m => linhaMarcaVenda(it, m, termo, contaItem)).join("")}</table>
-        ${ms.length > LIM ? `<button class="link" onclick="S.busca.abertos['${it.id}']=${!aberto};renderResultados()">${aberto ? "Mostrar menos" : `Mostrar todas as ${ms.length} marcas`}</button>` : ""}`
+      ${fechado ? "" : ms.length ? `<table class="mt res-marcas">${vis.map(m => linhaMarcaVenda(it, m, termo, contaItem, pode)).join("")}</table>
+        ${ms.length > vis.length || todas ? `<button class="link" onclick="S.busca.abertos['${it.id}']=${!todas};renderResultados()">${todas ? (casam.length ? "Mostrar só o código pesquisado" : "Mostrar menos") : `Mostrar todas as ${ms.length} marcas`}</button>` : ""}`
         : `<div class="muted" style="padding:6px 2px">Nenhuma marca ativa para venda. Abra o item (ícone ao lado) para ativar.</div>`}
     </div>`;
   }).join("");
 }
-function linhaMarcaVenda(it, m, termo, contaItem){
+function linhaMarcaVenda(it, m, termo, contaItem, pode){
   const q = S.qtdMarca[m.id] || 1, est = Number(m.estoque_prateleira || 0);
-  return `<tr class="${termo && m.codigo_norm === termo ? "achou" : ""}">
+  const exato = (termo && m.codigo_norm === termo) || (S.busca.tipo === "ean" && m.gtin === S.busca.q);
+  return `<tr class="${exato ? "achou" : ""}">
     <td style="font-weight:600">${esc(m.marca)}</td>
     <td class="num">${esc(m.codigo || "—")}${m.observacao ? `<div class="muted" style="font-size:12px">${esc(m.observacao)}</div>` : ""}</td>
     <td class="num muted" style="font-size:12px">${esc(m.gtin || "")}</td>
     <td class="num" style="font-weight:600;white-space:nowrap">${m.preco_venda == null ? '<span class="tag w">sem preço</span>' : brl(m.preco_venda)}</td>
     ${contaItem ? `<td><span class="tag ${est>0?"o":"d"}">${est} em est.</span></td>` : ""}
     <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="qtdMarca('${m.id}',-1)">−</button><span class="num" id="qm_${m.id}">${q}</span><button class="btn s" aria-label="Aumentar" onclick="qtdMarca('${m.id}',1)">+</button></div></td>
-    <td style="text-align:right"><button class="btn-add" onclick="addItem('${it.id}','${m.id}')">Adicionar</button></td></tr>`;
+    <td style="text-align:right">${pode ? `<button class="btn-add" onclick="addItem('${it.id}','${m.id}')">Adicionar</button>` : `<button class="btn-add" disabled title="Item desativado: não pode ser vendido">Desativado</button>`}</td></tr>`;
 }
 function qtdMarca(id, d){ S.qtdMarca[id] = Math.max(1, (S.qtdMarca[id] || 1) + d); const e = document.getElementById("qm_" + id); if (e) e.textContent = S.qtdMarca[id]; }
+
+/* ---------- carrinho sempre com o preço e o fiscal atuais ---------- */
+async function atualizarCarrinho(){
+  const V = S.venda; if (!V.itens.length) return;
+  const { data } = await sb.from("item_marcas").select("id,preco_venda,itens(ncm,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
+  let mudou = false;
+  (data || []).forEach(m => V.itens.filter(l => l.marca_id === m.id).forEach(l => {
+    const ok = !!(m.itens && m.itens.ncm && m.itens.csosn && m.itens.cfop_estadual);
+    if (l.preco !== m.preco_venda || l.fiscalOk !== ok) { l.preco = m.preco_venda; l.fiscalOk = ok; mudou = true; }
+  }));
+  if (mudou) { salvarVenda(); if ($("#linhas")) { renderLinhas(); renderLateral(); } }
+}
+
+/* ---------- CATÁLOGO (só consulta) ---------- */
+const CAT = { f: { titulo:"", aplicacao:"", ano:"", codigo:"", ref:"", grupo:"", subgrupo:"", ean:"" }, desat: false, ordem: "titulo", agrupar: true, lista: [], total: 0, aberto: null, grupos: null, gAbertos: {} };
+async function abrirCatalogo(){
+  if (!CAT.grupos) { const { data } = await sb.rpc("catalogo_grupos"); CAT.grupos = data || []; }
+  const gs = [...new Set(CAT.grupos.map(g => g.grupo))];
+  const sub = CAT.grupos.filter(g => !CAT.f.grupo || g.grupo === CAT.f.grupo).map(g => g.subgrupo).filter(Boolean);
+  const campo = (k, l, extra="") => `<input class="inp" id="cf_${k}" placeholder="${l}" aria-label="${l}" value="${esc(CAT.f[k])}" ${extra}>`;
+  $("#catalogo").innerHTML = `<div class="modal cat" role="dialog" aria-label="Pesquisa no catálogo"><div class="card cat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div><div style="font-size:18px;font-weight:700">Pesquisa no catálogo</div><div class="muted">Só consulta. Escolha o item e use “Ver valores na venda”.</div></div>
+      <button class="btn s" onclick="fecharCatalogo()">Fechar</button></div>
+    <div class="cat-filtros">
+      ${campo("titulo","Título")}${campo("aplicacao","Aplicação (carro, motor)")}${campo("ano","Ano",'inputmode="numeric" maxlength="4"')}${campo("codigo","Código")}${campo("ref","ID / Referência")}
+      <select class="inp" id="cf_grupo" aria-label="Grupo"><option value="">Todos os grupos</option>${gs.map(g => `<option ${CAT.f.grupo===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
+      <select class="inp" id="cf_subgrupo" aria-label="Subgrupo"><option value="">Todos os subgrupos</option>${[...new Set(sub)].map(g => `<option ${CAT.f.subgrupo===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
+      ${campo("ean","EAN",'inputmode="numeric"')}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span class="muted" id="catConta"></span><span style="flex:1"></span>
+      <button class="chip ${CAT.ordem==="titulo"?"on":""}" onclick="CAT.ordem='titulo';pesquisarCat()">Ordem: título</button>
+      <button class="chip ${CAT.ordem==="referencia"?"on":""}" onclick="CAT.ordem='referencia';pesquisarCat()">Ordem: referência</button>
+      <button class="chip ${CAT.agrupar?"on":""}" onclick="CAT.agrupar=!CAT.agrupar;renderCat()">Grupos de itens: ${CAT.agrupar?"agrupados":"soltos"}</button>
+      <button class="chip ${!CAT.desat?"on":""}" onclick="CAT.desat=false;pesquisarCat()">Ativos</button>
+      <button class="chip ${CAT.desat?"on":""}" onclick="CAT.desat=true;pesquisarCat()">Desativados</button>
+      <button class="btn s" onclick="Object.keys(CAT.f).forEach(k=>CAT.f[k]='');abrirCatalogo()">Limpar filtros</button>
+    </div>
+    <div id="catLista" class="cat-lista"></div>
+  </div></div>`;
+  Object.keys(CAT.f).forEach(k => { const el = $("#cf_" + k); if (!el) return;
+    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", debounce(() => { CAT.f[k] = el.value; if (k === "grupo") { CAT.f.subgrupo = ""; abrirCatalogo(); } else pesquisarCat(); }, 350)); });
+  setTimeout(() => $("#cf_aplicacao").focus(), 30);
+  pesquisarCat();
+}
+function fecharCatalogo(){ $("#catalogo").innerHTML = ""; }
+let catSeq = 0;
+async function pesquisarCat(){
+  const f = CAT.f, vazio = !Object.values(f).some(v => String(v).trim());
+  const seq = ++catSeq;
+  $("#catConta") && ($("#catConta").textContent = "Buscando…");
+  const anoN = Number(soDig(f.ano)); const ano = f.ano ? (f.ano.length === 2 ? (anoN <= 30 ? 2000 + anoN : 1900 + anoN) : anoN) : null;
+  const { data, error } = await sb.rpc("buscar_catalogo", { p_titulo: f.titulo, p_aplicacao: f.aplicacao, p_ano: ano, p_codigo: f.codigo, p_ref: f.ref,
+    p_grupo: f.grupo, p_subgrupo: f.subgrupo, p_ean: f.ean, p_desativados: CAT.desat, p_ordem: CAT.ordem, p_limite: vazio ? 100 : 300 });
+  if (seq !== catSeq) return;
+  if (error) { $("#catConta").textContent = "Erro: " + error.message; return; }
+  CAT.total = data.length ? Number(data[0].total) : 0;
+  const ids = data.map(r => r.item_id);
+  let lista = [];
+  if (ids.length) {
+    const r = await sb.from("itens").select("id,titulo,referencia,catalogo_id,grupo,subgrupo,ativo,desativado_em_estoque,grupo_itens_id,grupos_itens(nome)").in("id", ids);
+    const por = Object.fromEntries((r.data || []).map(x => [x.id, x])); lista = ids.map(id => por[id]).filter(Boolean);
+  }
+  if (seq !== catSeq) return;
+  CAT.lista = lista; CAT.aberto = null; renderCat();
+}
+function renderCat(){
+  if (!$("#catLista")) return;
+  $("#catConta").textContent = `${CAT.total.toLocaleString("pt-BR")} itens${CAT.total > CAT.lista.length ? ` (mostrando ${CAT.lista.length})` : ""}`;
+  const linha = it => `<div class="cat-item ${!it.ativo && it.desativado_em_estoque ? "desat-est" : ""}">
+      <button class="cat-tit" onclick="abrirCatItem('${it.id}')" aria-expanded="${CAT.aberto && CAT.aberto.id === it.id}">
+        <b>${!it.ativo && it.desativado_em_estoque ? "📦 " : ""}${esc(it.referencia)} · ${esc(it.titulo)}</b>
+        <span>${esc(it.grupo || "")}${it.subgrupo ? " › " + esc(it.subgrupo) : ""} · ID ${esc(it.catalogo_id || "")}</span></button>
+      ${CAT.aberto && CAT.aberto.id === it.id ? `<div id="catDet">${detalheCat(CAT.aberto)}</div>` : ""}</div>`;
+  let html = "";
+  if (CAT.agrupar) {
+    const vistos = new Set();
+    CAT.lista.forEach(it => {
+      if (it.grupo_itens_id) {
+        if (vistos.has(it.grupo_itens_id)) return; vistos.add(it.grupo_itens_id);
+        const membros = CAT.lista.filter(x => x.grupo_itens_id === it.grupo_itens_id), ab = CAT.gAbertos[it.grupo_itens_id];
+        html += `<div class="cat-grupo"><button class="cat-tit" onclick="CAT.gAbertos['${it.grupo_itens_id}']=${!ab};renderCat()"><b>${ab ? "▾" : "▸"} ${esc(it.grupos_itens ? it.grupos_itens.nome : "Grupo")}</b><span><span class="tag d">GRUPO DE ITENS · ${membros.length} itens</span></span></button>
+          ${ab ? membros.map(linha).join("") : ""}</div>`;
+      } else html += linha(it);
+    });
+  } else html = CAT.lista.map(linha).join("");
+  $("#catLista").innerHTML = html || `<div class="muted" style="padding:14px">Nenhum item encontrado.</div>`;
+  if (CAT.aberto) { const b = document.querySelector("#catDet .foto"); if (b && fotoToken()) mostrarFoto(b); }
+}
+async function abrirCatItem(id){
+  if (CAT.aberto && CAT.aberto.id === id) { CAT.aberto = null; renderCat(); return; }
+  const { data } = await sb.from("itens").select("id,titulo,referencia,observacoes,item_marcas(marca,codigo,gtin,vende,ordem,observacao),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
+  if (!data) return;
+  data.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999)); data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0)); data.item_fotos.sort((a,b) => a.ordem - b.ordem);
+  const rel = await sb.from("itens_relacionados").select("a,b").or(`a.eq.${id},b.eq.${id}`);
+  const outros = (rel.data || []).map(r => r.a === id ? r.b : r.a);
+  data.relacionados = outros.length ? ((await sb.from("itens").select("id,titulo,referencia").in("id", outros)).data || []) : [];
+  data.filtroApl = CAT.f.aplicacao || "";
+  CAT.aberto = data; renderCat();
+}
+function detalheCat(it){
+  const ws = (it.filtroApl || "").toUpperCase().trim().split(/\s+/).filter(Boolean);
+  const casa = a => !ws.length || ws.every(w => (a.montadora + " " + a.modelo + " " + (a.obs || "")).toUpperCase().includes(w));
+  const apl = it.aplicacoes.filter(casa);
+  const marca = t => ws.reduce((s, w) => s.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), x => `<mark>${x}</mark>`), esc(t));
+  const porMarca = {}; it.item_marcas.forEach(m => { if (m.codigo) (porMarca[m.marca] = porMarca[m.marca] || []).push(m.codigo); });
+  const eans = it.item_marcas.filter(m => m.gtin);
+  const fotos = it.item_fotos.map(f => f.drive_id);
+  return `<div class="cat-det">
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? (fotoToken() ? "Carregando foto…" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`) : "Sem foto"}</div>
+      <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px">
+        <button class="btn p" onclick="fecharCatalogo();mostrarItemNaBusca('${it.id}')">Ver valores na venda →</button>
+        ${it.observacoes ? `<div class="muted" style="white-space:pre-wrap;font-size:13px">${esc(it.observacoes)}</div>` : ""}
+      </div>
+    </div>
+    <div class="lbl" style="margin-top:12px">Tabela de aplicações</div>
+    <input class="inp" style="margin:6px 0" placeholder="Filtrar aplicações deste item (ex.: CORSA 1.0 8V)" value="${esc(it.filtroApl)}" oninput="CAT.aberto.filtroApl=this.value;clearTimeout(window._fa);window._fa=setTimeout(()=>{renderCat();const i=document.querySelector('#catDet input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" aria-label="Filtrar aplicações">
+    <div class="muted" style="font-size:12px">${apl.length} de ${it.aplicacoes.length} aplicações</div>
+    <div class="scr" style="max-height:280px;border:1px solid var(--linha);border-radius:8px"><table><tr><th>Marca</th><th>Modelo</th><th>De</th><th>Até</th><th>Obs.</th></tr>
+      ${apl.map(a => `<tr><td>${esc(a.montadora)}</td><td>${marca(a.modelo)}</td><td class="num">${esc(a.ano_ini || "")}</td><td class="num">${esc(a.ano_fim || "")}</td><td>${marca(a.obs || "")}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma aplicação.</td></tr>'}</table></div>
+    <div class="grade2" style="margin-top:12px;align-items:start">
+      <div><div class="lbl">Códigos</div><table>${Object.entries(porMarca).map(([m,c]) => `<tr><td style="font-weight:600;width:40%">${esc(m)}</td><td class="num">${c.map(esc).join(", ")}</td></tr>`).join("")}</table></div>
+      <div><div class="lbl">EAN</div><table>${eans.map(m => `<tr><td style="font-weight:600">${esc(m.marca)}</td><td class="num">${esc(m.gtin)}</td></tr>`).join("") || '<tr><td class="muted">Sem EAN</td></tr>'}</table>
+        <div class="lbl" style="margin-top:10px">Produtos relacionados</div>
+        ${it.relacionados.map(r => `<button class="link" style="display:block;text-align:left" onclick="abrirCatItem('${r.id}')">${esc(r.referencia)} · ${esc(r.titulo)}</button>`).join("") || '<div class="muted">Nenhum</div>'}</div>
+    </div></div>`;
+}
 
 /* ---------- ITEM COMPLETO (aberto pelo ícone) ---------- */
 async function abrirItem(id){
@@ -480,6 +693,9 @@ async function salvarMarca(id, campo, v){
   if (error) return toast("Não salvou: " + error.message);
   const m = S.item.item_marcas.find(x => x.id === id); if (m) m[campo] = val;
   const c = itensCache[S.item.id]; if (c) { const mc = c.item_marcas.find(x => x.id === id); if (mc) mc[campo] = val; }
+  if (campo === "preco_venda" && S.venda.itens.some(l => l.marca_id === id)) {
+    S.venda.itens.filter(l => l.marca_id === id).forEach(l => l.preco = val); salvarVenda(); renderLinhas(); renderLateral();
+  }
   toast(campo === "ativo" ? (val ? "Marca ativada na venda." : "Marca desativada da venda.") : "Salvo.");
   if (campo === "ativo") renderItem();
 }
@@ -515,9 +731,13 @@ async function salvarFiscal(){
   const { error } = await sb.from("itens").update(up).eq("id", S.item.id);
   if (error) return toast("Não salvou: " + error.message);
   Object.assign(S.item, up); toast("Dados do item salvos."); renderItem();
+  const c = itensCache[S.item.id]; if (c) Object.assign(c, up);
+  const ok = !!(up.ncm && up.csosn && up.cfop_estadual);
+  if (S.venda.itens.some(l => l.item_id === S.item.id)) { S.venda.itens.filter(l => l.item_id === S.item.id).forEach(l => l.fiscalOk = ok); salvarVenda(); renderLinhas(); renderLateral(); }
 }
 function addItem(itemId, marcaId){
   const it = itensCache[itemId] || S.item, m = it.item_marcas.find(x => x.id === marcaId), q = S.qtdMarca[marcaId] || 1;
+  if (it.ativo === false && !it.desativado_em_estoque) { toast("Item desativado: não pode ser vendido."); return; }
   const ex = S.venda.itens.find(x => x.marca_id === marcaId);
   if (ex) ex.qtd += q;
   else S.venda.itens.push({ marca_id: marcaId, item_id: it.id, titulo: it.titulo, marca: m.marca, codigo: m.codigo, preco: m.preco_venda, qtd: q, desc: 0,
