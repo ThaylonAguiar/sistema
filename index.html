@@ -44,6 +44,7 @@ td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
 .enc-t .enc-l td{padding:8px 6px 2px;cursor:text}.enc-t .enc-l td[data-f]:hover{background:#EEF4F9}.enc-t td.enc-v{background:rgba(198,40,40,.08)}
 .enc-t .enc-sub td{font-size:12px;color:var(--suave);padding:0 6px 8px;border-bottom:1px solid var(--borda)}
 .enc-sp{flex:1;border:0;border-radius:4px;background:var(--borda);font-size:9px;line-height:1;padding:0;cursor:pointer}.enc-sp:hover{background:var(--azul,#0B5A8E);color:#fff}
+.etq-it{border:1px solid var(--borda);border-radius:8px;padding:10px}.btn.achou{background:#FFF3B0;border-color:#E0C341}
 .enc-add{display:grid;grid-template-columns:minmax(0,1fr) 92px 120px 48px;gap:8px}
 @media (max-width:600px){.enc-add{grid-template-columns:92px minmax(0,1fr) 48px}.enc-add #encN{grid-column:1/-1}}
 .enc-card{border:1px solid var(--borda);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:3px}.enc-card:hover,.enc-card.on{background:#EEF4F9;border-color:var(--borda2)}
@@ -289,7 +290,7 @@ function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.ven
 
 const TELAS = [
   ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["enc","Encomendas"],["clientes","Clientes e distribuidores"],
-  ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas",1],["func","Funcionários"],["extras","Extras"]
+  ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas"],["func","Funcionários"],["extras","Extras"]
 ];
 const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
   est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e créditos",gar:"Garantias e débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários",extras:"Extras"};
@@ -334,7 +335,7 @@ function ir(tela){
   $("#titulo").textContent = TITULOS[tela];
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas }[tela] || telaEmBreve;
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas, etq:telaEtiquetas }[tela] || telaEmBreve;
   f();
   window.scrollTo(0,0);
 }
@@ -530,14 +531,19 @@ document.addEventListener("keydown", e => {
   const agora = performance.now();
   if (e.key === "Enter") {
     const cod = leitor.buf; leitor.buf = "";
-    if (cod.length >= 8 && /^\d+$/.test(cod) && e.target.id !== "buscaEan") {
+    const ci = cod.length >= 9 ? codigoInterno(cod) : null;
+    if (ci) {
+      e.preventDefault(); e.stopPropagation();
+      if (e.target.tagName === "INPUT") e.target.value = e.target.value.replace(cod, "");
+      buscarInterno(ci, true);
+    } else if (cod.length >= 8 && /^\d+$/.test(cod) && e.target.id !== "buscaEan") {
       e.preventDefault(); e.stopPropagation();
       if (e.target.tagName === "INPUT") e.target.value = e.target.value.replace(cod, "");
       buscarEan(cod, true);
     }
     return;
   }
-  if (/^\d$/.test(e.key)) { leitor.buf = (agora - leitor.t < 60 ? leitor.buf : "") + e.key; leitor.t = agora; }
+  if (/^[0-9A-Za-z-]$/.test(e.key)) { leitor.buf = (agora - leitor.t < 60 ? leitor.buf : "") + e.key; leitor.t = agora; }
   else if (e.key.length === 1) leitor.buf = "";
 }, true);
 
@@ -557,6 +563,7 @@ async function carregarLista(ids){
 function novaBusca(tipo, q){ S.busca = { tipo, q, lista: [], abertos: {}, fechados: {}, modo: S.busca.modo }; }
 async function buscarCodigo(q){
   q = q.trim();
+  const ci = codigoInterno(q); if (ci) { await buscarInterno(ci, false); return; }
   if (norm(q).length < 2) { novaBusca("codigo", q); renderResultados(); return; }
   const seq = ++buscaSeq; novaBusca("codigo", q);
   $("#contaItens").textContent = "Buscando…";
@@ -1551,6 +1558,154 @@ async function encWhats(){
     if (navigator.clipboard && window.ClipboardItem) { try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Imagem copiada: cole (Ctrl+V) no WhatsApp."); return; } catch(e){} }
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = nm; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Imagem baixada.");
   } catch(e) { toast("Não foi possível gerar a imagem: " + (e.message || e)); }
+}
+
+/* ============================== ETIQUETAS (modelo do protótipo) ============================== */
+const C128 = "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(" ");
+function code128Svg(txt, alturaMm){
+  // Code 128 conjunto B (ASCII 32–126)
+  const cods = [104]; for (const ch of txt) { const c = ch.charCodeAt(0); cods.push(c >= 32 && c <= 126 ? c - 32 : 0); }
+  let soma = 104; for (let i = 1; i < cods.length; i++) soma += cods[i] * i; cods.push(soma % 103, 106);
+  let x = 10, rects = "";
+  cods.forEach(k => { const w = C128[k]; for (let i = 0; i < w.length; i++) { const n = +w[i]; if (i % 2 === 0) rects += '<rect x="' + x + '" y="0" width="' + n + '" height="1"/>'; x += n; } });
+  const total = x + 10;
+  return '<svg class="etq-bar" viewBox="0 0 ' + total + ' 1" preserveAspectRatio="none" shape-rendering="crispEdges" style="height:' + alturaMm + 'mm" aria-hidden="true">' + rects + '</svg>';
+}
+const ETQ_FMT = { rolo: "Rolo (impressora de etiquetas)", a4: "Folha A4 (3 × 7, 63,5 × 38,1 mm)" };
+function etqCfg(){ const d = { fmt: "rolo", w: 50, h: 30, preco: false }; try { return Object.assign(d, JSON.parse(localStorage.getItem("etqCfg") || "{}")); } catch(e){ return d; } }
+function etqSalvarCfg(){ try { localStorage.setItem("etqCfg", JSON.stringify(S.etqCfg)); } catch(e){} }
+function etqFilaSalvar(){ try { localStorage.setItem("etqFila", JSON.stringify(S.etqFila)); } catch(e){} }
+function etqTamanho(){ const c = S.etqCfg; return c.fmt === "a4" ? { w: 63.5, h: 38.1 } : { w: Math.max(25, Math.min(110, Number(c.w) || 50)), h: Math.max(15, Math.min(80, Number(c.h) || 30)) }; }
+
+function telaEtiquetas(){
+  S.etqCfg = S.etqCfg || etqCfg();
+  if (!$("#etqCss")) { const st = document.createElement("style"); st.id = "etqCss"; st.textContent = ETQ_CSS; document.head.appendChild(st); }
+  if (!S.etqFila) { try { S.etqFila = JSON.parse(localStorage.getItem("etqFila") || "[]"); } catch(e){ S.etqFila = []; } }
+  const c = S.etqCfg;
+  $("#tela").innerHTML = `<div class="duas"><div class="lateral">
+      <div class="card"><div style="font-weight:600">Escolha o item</div>
+        <input id="etqQ" class="inp" placeholder="Código, EAN, título ou código interno" aria-label="Buscar item para etiqueta" autocomplete="off">
+        <div id="etqRes" class="scr" style="max-height:420px;display:flex;flex-direction:column;gap:8px"><div class="muted" style="font-size:13px">Digite para buscar. Clique na marca para colocar na lista de impressão.</div></div>
+        <div class="muted" style="font-size:12px">Código interno = ID do item no catálogo + sigla da marca. Se aparecer uma peça com esse código, é nossa. Bipar a etiqueta na venda adiciona a peça.</div></div>
+      <div class="card"><div style="font-weight:600">Formato</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${Object.entries(ETQ_FMT).map(([k, l]) => `<button class="chip ${c.fmt === k ? "on" : ""}" onclick="S.etqCfg.fmt='${k}';etqSalvarCfg();telaEtiquetas()">${l}</button>`).join("")}</div>
+        ${c.fmt === "rolo" ? `<div class="grade2"><div><label class="lbl" for="etqW">Largura (mm)</label><input id="etqW" class="inp num" inputmode="numeric" value="${c.w}" oninput="S.etqCfg.w=this.value;etqSalvarCfg();etqPrevia()"></div>
+          <div><label class="lbl" for="etqH">Altura (mm)</label><input id="etqH" class="inp num" inputmode="numeric" value="${c.h}" oninput="S.etqCfg.h=this.value;etqSalvarCfg();etqPrevia()"></div></div>` : ""}
+        <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" ${c.preco ? "checked" : ""} onchange="S.etqCfg.preco=this.checked;etqSalvarCfg();etqPrevia()" style="width:20px;height:20px"> Mostrar o preço na etiqueta</label></div>
+    </div>
+    <div class="principal">
+      <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div style="font-weight:600">Lista de impressão</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="etqLimpar()">Limpar lista</button><button class="btn p" onclick="etqImprimir()">🖨 Imprimir etiquetas</button></div></div>
+        <div id="etqFila"></div></div>
+      <div class="card"><div style="font-weight:600">Prévia <span class="muted" id="etqPrevInfo" style="font-weight:400;font-size:13px"></span></div>
+        <div id="etqPrev" style="display:flex;flex-wrap:wrap;gap:10px;background:#EEF0F3;border-radius:8px;padding:12px"></div></div>
+    </div></div>`;
+  const q = $("#etqQ"); q.value = S.etqQ || ""; q.addEventListener("input", debounce(() => { S.etqQ = q.value; etqBuscar(q.value); }, 300));
+  q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); etqBuscar(q.value, true); } });
+  q.focus(); etqDesenharFila(); if (q.value) etqBuscar(q.value);
+}
+let etqSeq = 0;
+async function etqBuscar(q, enter){
+  q = q.trim(); const seq = ++etqSeq;
+  if (q.length < 2) { $("#etqRes").innerHTML = ""; return; }
+  const ci = codigoInterno(q);
+  if (ci) { const { data } = await sb.from("item_marcas").select("id,item_id").eq("codigo_interno", ci).maybeSingle();
+    if (seq !== etqSeq) return; if (data) { await etqMostrar([data.item_id]); if (enter) etqAdd(data.item_id, data.id); return; } }
+  const dig = soDig(q);
+  let ids = [];
+  if (dig.length >= 8 && dig === q) { const { data } = await sb.from("item_marcas").select("item_id").eq("gtin", dig); ids = (data || []).map(r => r.item_id); }
+  if (!ids.length) {
+    const [a, b] = await Promise.all([ sb.rpc("buscar_codigo", { p_q: q, p_limite: 20 }),
+      q.length >= 3 ? sb.rpc("buscar_catalogo", { p_titulo: q, p_aplicacao: null, p_ano: null, p_codigo: null, p_ref: null, p_grupo: null, p_subgrupo: null, p_ean: null, p_desativados: false, p_ordem: "titulo", p_limite: 20 }) : Promise.resolve({ data: [] }) ]);
+    ids = [...new Set([...(a.data || []).map(r => r.item_id), ...(b.data || []).map(r => r.item_id)])].slice(0, 25);
+  }
+  if (seq !== etqSeq) return;
+  await etqMostrar(ids, q);
+}
+async function etqMostrar(ids, q){
+  if (!ids.length) { $("#etqRes").innerHTML = '<div class="muted">Nada encontrado.</div>'; return; }
+  const { data } = await sb.from("itens").select("id,catalogo_id,titulo,referencia,item_marcas(id,marca,codigo,codigo_norm,codigo_interno,preco_venda,ativo,ordem)").in("id", ids);
+  const por = Object.fromEntries((data || []).map(x => [x.id, x]));
+  S.etqItens = S.etqItens || {};
+  const nq = norm(q || "");
+  $("#etqRes").innerHTML = ids.map(id => por[id]).filter(Boolean).map(it => { S.etqItens[it.id] = it;
+    const ms = [...it.item_marcas].sort((a, b) => (a.ordem ?? 999) - (b.ordem ?? 999));
+    return `<div class="etq-it"><div style="font-weight:600;font-size:14px">${esc(it.titulo)}</div><div class="muted" style="font-size:12px">ID ${esc(it.catalogo_id)}${it.referencia ? " · " + esc(it.referencia) : ""}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${ms.map(m => `<button class="btn s ${nq && m.codigo_norm === nq ? "achou" : ""}" style="${m.ativo ? "" : "opacity:.55"}" title="${esc(m.codigo_interno || "")}" onclick="etqAdd('${it.id}','${m.id}')">${esc(m.marca)} · ${esc(m.codigo || "s/ código")}</button>`).join("")}</div></div>`; }).join("");
+}
+function etqAdd(itemId, marcaId){
+  const it = S.etqItens[itemId], m = it && it.item_marcas.find(x => x.id === marcaId); if (!m) return;
+  const ex = S.etqFila.find(x => x.marca_id === marcaId);
+  if (ex) ex.qtd = Math.min(99, ex.qtd + 1);
+  else S.etqFila.push({ marca_id: marcaId, titulo: it.titulo, marca: m.marca, codigo: m.codigo || "", interno: m.codigo_interno || ("MP-" + it.catalogo_id), preco: m.preco_venda, qtd: 1 });
+  etqFilaSalvar(); etqDesenharFila(); toast(`${m.marca} ${m.codigo || ""} na lista de impressão`);
+}
+function etqQtd(i, v){ const n = Math.max(1, Math.min(99, Math.round(Number(v)) || 1)); S.etqFila[i].qtd = n; etqFilaSalvar(); etqPrevia(); etqInfo(); }
+function etqRem(i){ S.etqFila.splice(i, 1); etqFilaSalvar(); etqDesenharFila(); }
+function etqLimpar(){ if (S.etqFila.length && !confirm("Tirar todos os itens da lista de impressão?")) return; S.etqFila = []; etqFilaSalvar(); etqDesenharFila(); }
+function etqInfo(){ const n = S.etqFila.reduce((s, x) => s + x.qtd, 0), t = etqTamanho();
+  const el = $("#etqPrevInfo"); if (el) el.textContent = n ? `· ${n} etiqueta(s) de ${String(t.w).replace(".", ",")} × ${String(t.h).replace(".", ",")} mm${S.etqCfg.fmt === "a4" ? " · " + Math.ceil(n / 21) + " folha(s)" : ""}` : ""; }
+function etqDesenharFila(){
+  const F = S.etqFila;
+  $("#etqFila").innerHTML = F.length ? `<div class="scr"><table><tr><th>Item</th><th>Qtd.</th><th></th></tr>
+    ${F.map((l, i) => `<tr><td>${esc(l.titulo)}<div class="muted" style="font-size:13px">${esc(l.marca)} · ${esc(l.codigo)} · <span style="font-family:'IBM Plex Mono',monospace">${esc(l.interno)}</span></div></td>
+      <td><input class="inp num" style="width:72px;min-height:36px" type="number" min="1" max="99" value="${l.qtd}" aria-label="Quantidade de etiquetas" oninput="etqQtd(${i},this.value)"></td>
+      <td><button class="btn s" style="color:#8E2323" aria-label="Tirar da lista" onclick="etqRem(${i})">✕</button></td></tr>`).join("")}</table></div>`
+    : '<div class="muted">Nenhum item na lista. Busque à esquerda e clique na marca.</div>';
+  etqPrevia(); etqInfo();
+}
+function etqHtml(l, t){
+  const p = S.etqCfg.preco && l.preco != null, barH = Math.max(6, Math.min(16, t.h * (p ? .26 : .32)));
+  const fs = Math.max(6.5, Math.min(10, t.w / 6.2));
+  return `<div class="etq" style="width:${t.w}mm;height:${t.h}mm;font-size:${fs}pt">
+    <div class="etq-loja">MENOR PREÇO AUTO PEÇAS</div>
+    <div class="etq-tit">${esc(l.titulo)}</div>
+    <div class="etq-mc">${esc(l.marca)} · ${esc(l.codigo)}</div>
+    ${p ? `<div class="etq-preco">${brl(l.preco)}</div>` : ""}
+    ${code128Svg(l.interno.replace(/-/g, ""), barH)}
+    <div class="etq-int">${esc(l.interno)}</div></div>`;
+}
+const ETQ_CSS = `.etq{box-sizing:border-box;border:1px solid #1B2430;border-radius:1.2mm;padding:1.4mm 1.8mm;background:#fff;color:#000;display:flex;flex-direction:column;gap:.5mm;overflow:hidden;font-family:"IBM Plex Sans",Arial,sans-serif;line-height:1.15}
+.etq-loja{font-size:.78em;font-weight:700;letter-spacing:.06em;white-space:nowrap;overflow:hidden}.etq-tit{font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.etq-mc{font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.etq-preco{font-size:1.5em;font-weight:700}
+.etq-bar{width:100%;display:block;margin-top:auto;fill:#000}.etq-int{font-family:"IBM Plex Mono","Courier New",monospace;font-size:.9em;text-align:center;letter-spacing:.04em}`;
+function etqPrevia(){
+  const el = $("#etqPrev"); if (!el) return;
+  const t = etqTamanho(), lista = S.etqFila.flatMap(l => Array(l.qtd).fill(l)), mostra = lista.slice(0, 24);
+  el.innerHTML = mostra.length ? mostra.map(l => etqHtml(l, t)).join("") + (lista.length > 24 ? `<div class="muted" style="align-self:center">+ ${lista.length - 24} etiqueta(s)</div>` : "")
+    : '<div class="muted">A prévia aparece aqui, no tamanho real.</div>';
+}
+function etqImprimir(){
+  const lista = S.etqFila.flatMap(l => Array(l.qtd).fill(l)); if (!lista.length) return toast("Coloque ao menos um item na lista.");
+  const t = etqTamanho(), a4 = S.etqCfg.fmt === "a4";
+  const css = ETQ_CSS + (a4
+    ? `@page{size:A4;margin:0}body{margin:0}.folha{width:210mm;height:297mm;padding:15.1mm 7.2mm 0;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,63.5mm);grid-auto-rows:38.1mm;column-gap:2.5mm;page-break-after:always}.etq{border:0;border-radius:0;padding:2.5mm 3.5mm}`
+    : `@page{size:${t.w}mm ${t.h}mm;margin:0}body{margin:0}.etq{border:0;border-radius:0;page-break-after:always}`);
+  let corpo = "";
+  if (a4) { for (let i = 0; i < lista.length; i += 21) corpo += '<div class="folha">' + lista.slice(i, i + 21).map(l => etqHtml(l, t)).join("") + "</div>"; }
+  else corpo = lista.map(l => etqHtml(l, t)).join("");
+  const w = window.open("", "_blank", "width=700,height=800"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&display=swap"><style>${css}</style></head><body>${corpo}<script>window.onload=()=>{setTimeout(()=>{window.print();setTimeout(()=>window.close(),300)},300)}<\/script></body></html>`);
+  w.document.close();
+}
+/* código interno: MP-000341-TEC (também aceita sem traços, como alguns leitores enviam) */
+function codigoInterno(s){
+  const t = String(s || "").toUpperCase().trim();
+  let m = t.match(/^MP-(\d{6})-([A-Z0-9]+)$/); if (m) return "MP-" + m[1] + "-" + m[2];
+  m = t.replace(/[^A-Z0-9]/g, "").match(/^MP(\d{6})([A-Z0-9]+)$/); return m ? "MP-" + m[1] + "-" + m[2] : null;
+}
+async function buscarInterno(ci, adicionar){
+  const seq = ++buscaSeq;
+  const { data, error } = await sb.from("item_marcas").select("id,item_id,codigo,vende").eq("codigo_interno", ci).maybeSingle();
+  if (seq !== buscaSeq) return true;
+  if (error || !data) { toast(`Código interno ${ci} não encontrado.`); return true; }
+  novaBusca("codigo", data.codigo || "");
+  S.busca.lista = await carregarLista([data.item_id]);
+  const cod = $("#busca"); if (cod) cod.value = adicionar ? "" : ci;
+  renderResultados();
+  if (adicionar) { const it = itensCache[data.item_id]; if (!vendavel(it)) return toast("Item desativado: não pode ser vendido."), true; addItem(it.id, data.id); }
+  return true;
 }
 
 /* ============================== CLIENTES ============================== */
