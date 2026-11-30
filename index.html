@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sistema · Menor Preço Auto Peças</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --verde:#0f766e; --verde-esc:#0b5a54; --verde-cl:#e6f4f2;
+  --fundo:#f3f5f7; --card:#fff; --borda:#e2e6ea; --texto:#1c2430; --suave:#5d6875;
+  --alerta:#b45309; --erro:#b91c1c; --ok:#15803d;
+  --raio:10px; --sombra:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.oculto{display:none!important}
+
+/* ---------- topo ---------- */
+.topo{position:sticky;top:0;z-index:20;background:var(--verde);color:#fff;display:flex;align-items:center;gap:18px;padding:10px 20px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.marca-loja{font-weight:800;letter-spacing:.3px;line-height:1.05;font-size:17px;white-space:nowrap}
+.marca-loja small{display:block;font-weight:500;font-size:11px;opacity:.85;letter-spacing:1.5px}
+.nav{display:flex;gap:4px;flex:1}
+.nav button{background:transparent;border:0;color:#fff;padding:8px 14px;border-radius:8px;font-size:15px;opacity:.85}
+.nav button.ativo,.nav button:hover{background:rgba(255,255,255,.14);opacity:1}
+.nav button[disabled]{opacity:.45;cursor:default;background:transparent}
+.usuario{display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap}
+.btn-carrinho{position:relative;background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:8px;padding:8px 12px;display:none}
+.btn-carrinho b{position:absolute;top:-6px;right:-6px;background:#f59e0b;color:#111;border-radius:999px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px}
+.link-branco{background:none;border:0;color:#fff;text-decoration:underline;opacity:.85;padding:4px}
+
+/* ---------- layout ---------- */
+.pagina{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:20px;max-width:1500px;margin:0 auto}
+.caixa{background:var(--card);border:1px solid var(--borda);border-radius:var(--raio);box-shadow:var(--sombra)}
+.busca{padding:16px}
+.abas{display:inline-flex;background:#eef1f4;border-radius:10px;padding:4px;gap:4px;margin-bottom:12px;flex-wrap:wrap}
+.abas button{border:0;background:transparent;padding:8px 14px;border-radius:8px;font-weight:600;color:var(--suave)}
+.abas button.ativo{background:var(--verde);color:#fff}
+.linha-busca{display:flex;gap:8px}
+.linha-busca input{flex:1;min-width:0;border:1px solid var(--borda);border-radius:8px;padding:11px 12px;font-size:16px;outline:none}
+.linha-busca input:focus{border-color:var(--verde);box-shadow:0 0 0 3px rgba(15,118,110,.15)}
+.btn{border:0;border-radius:8px;padding:10px 16px;font-weight:600;background:var(--verde);color:#fff}
+.btn:hover{background:var(--verde-esc)}
+.btn.sec{background:#eef1f4;color:var(--texto)}
+.btn.sec:hover{background:#e2e6ea}
+.btn.peq{padding:6px 12px;font-size:13px}
+.btn[disabled]{opacity:.5;cursor:default}
+.opcoes{display:flex;gap:18px;margin-top:10px;color:var(--suave);font-size:14px;flex-wrap:wrap;align-items:center}
+.opcoes label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.info-res{margin:14px 2px 10px;color:var(--suave);font-size:14px}
+
+/* ---------- card do item ---------- */
+.item{padding:20px 22px;margin-bottom:16px}
+.item h2{margin:0 0 4px;color:var(--verde);font-size:19px;line-height:1.25}
+.item .sub{color:var(--suave);font-size:13px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef1f4;color:var(--suave);letter-spacing:.3px}
+.tag.off{background:#fde8e8;color:var(--erro)}
+.item-corpo{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px}
+.foto{width:190px;height:170px;border-radius:8px;background:#f6f7f9;border:1px solid var(--borda);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+.foto img{max-width:100%;max-height:100%;object-fit:contain}
+.foto .sem{color:#9aa4b0;font-size:12px;text-align:center;padding:10px}
+.foto .nav-foto{position:absolute;bottom:6px;right:6px;display:flex;gap:4px}
+.foto .nav-foto button{border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:6px;width:26px;height:26px;padding:0}
+.ref-lado{font-size:12px;color:var(--suave);margin-top:8px}
+.ref-lado b{color:var(--verde)}
+
+table.marcas{width:100%;border-collapse:collapse}
+table.marcas th{text-align:left;font-size:12px;letter-spacing:.6px;color:var(--suave);font-weight:700;padding:6px 8px;border-bottom:2px solid var(--borda)}
+table.marcas td{padding:9px 8px;border-bottom:1px solid #eef0f2;vertical-align:middle}
+table.marcas tr.achou td{background:#fff8e1}
+.c-marca{font-weight:600}
+.c-cod{color:var(--verde);font-weight:700}
+.c-ean{color:var(--suave);font-size:12px;font-variant-numeric:tabular-nums}
+.c-preco{font-weight:700;color:var(--verde);font-size:16px;white-space:nowrap}
+.c-preco.vazio{color:#9aa4b0;font-weight:500;font-size:13px}
+.c-est{font-size:12px;color:var(--suave);white-space:nowrap}
+.c-acao{text-align:right;white-space:nowrap}
+.qtd{width:54px;border:1px solid var(--borda);border-radius:6px;padding:6px;text-align:center;margin-right:6px}
+.referencias{margin-top:10px;font-size:13px;color:var(--suave)}
+.referencias b{color:var(--texto);font-weight:600}
+.dobra{margin-top:14px;border-top:1px solid var(--borda);padding-top:10px}
+.dobra > button{background:none;border:0;color:var(--verde);font-weight:700;padding:4px 0}
+table.aplic{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+table.aplic th{text-align:left;color:var(--suave);font-size:11px;letter-spacing:.6px;padding:5px 6px;border-bottom:1px solid var(--borda)}
+table.aplic td{padding:5px 6px;border-bottom:1px solid #f1f3f5}
+table.aplic td.mont{font-weight:700;color:var(--verde)}
+.obs{white-space:pre-wrap;font-size:13px;color:var(--suave);margin-top:8px;background:#fafbfc;border-radius:8px;padding:10px}
+.mais{display:block;margin:6px auto 30px}
+
+/* ---------- carrinho ---------- */
+.carrinho{position:sticky;top:76px;align-self:start;padding:18px;max-height:calc(100vh - 96px);display:flex;flex-direction:column}
+.carrinho h3{margin:0 0 12px;color:var(--verde);font-size:18px;display:flex;justify-content:space-between;align-items:center}
+.carrinho .lista{overflow:auto;flex:1;min-height:60px}
+.vazio-c{color:var(--suave);text-align:center;padding:30px 10px;font-size:14px}
+.linha-c{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid #eef0f2;font-size:14px}
+.linha-c .n{font-weight:600}
+.linha-c .d{color:var(--suave);font-size:12px;grid-column:1}
+.linha-c .v{font-weight:700;text-align:right}
+.linha-c .ctl{grid-column:1/3;display:flex;gap:6px;align-items:center;font-size:13px;color:var(--suave)}
+.linha-c .ctl button{border:1px solid var(--borda);background:#fff;border-radius:6px;width:28px;height:28px;padding:0}
+.linha-c .ctl .rm{margin-left:auto;width:auto;padding:0 8px;color:var(--erro);border-color:#f3d1d1}
+.total-c{display:flex;justify-content:space-between;font-size:17px;font-weight:800;padding:14px 0 12px}
+.aviso-c{font-size:12px;color:var(--suave);margin-top:8px;text-align:center}
+
+/* ---------- login ---------- */
+.tela-login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,var(--verde) 0%,#134e4a 100%)}
+.login{width:100%;max-width:380px;padding:30px}
+.login h1{margin:0 0 4px;color:var(--verde);font-size:22px}
+.login p{margin:0 0 20px;color:var(--suave);font-size:14px}
+.login label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+.login input{width:100%;border:1px solid var(--borda);border-radius:8px;padding:11px 12px;font-size:16px}
+.login .btn{width:100%;margin-top:18px;padding:12px}
+.msg{font-size:13px;margin-top:12px;min-height:18px}
+.msg.erro{color:var(--erro)}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1c2430;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.carregando{color:var(--suave);padding:30px;text-align:center}
+
+/* ---------- celular ---------- */
+@media (max-width:1000px){
+  .pagina{grid-template-columns:1fr;padding:12px;gap:12px}
+  .carrinho{position:fixed;left:0;right:0;bottom:0;top:auto;max-height:75vh;border-radius:16px 16px 0 0;z-index:30;transform:translateY(105%);transition:transform .2s}
+  .carrinho.aberto{transform:none}
+  .btn-carrinho{display:inline-block}
+  .nav{display:none}
+  .topo{padding:10px 12px;gap:10px}
+  .usuario .nome{display:none}
+}
+@media (max-width:640px){
+  .item{padding:14px}
+  .item-corpo{grid-template-columns:1fr}
+  .foto{width:100%;height:200px}
+  .foto.vazia{display:none}
+  table.marcas thead{display:none}
+  table.marcas tr{display:grid;grid-template-columns:1fr auto;padding:8px 0;border-bottom:1px solid #eef0f2}
+  table.marcas td{border:0;padding:2px 4px}
+  table.marcas td.c-ean,table.marcas td.c-est{grid-column:1}
+  table.marcas td.c-preco{grid-column:2;grid-row:1/3;align-self:center;text-align:right}
+  table.marcas td.c-acao{grid-column:1/3;text-align:left;padding-top:6px}
+}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="telaLogin" class="tela-login oculto">
+  <form class="login caixa" id="formLogin">
+    <h1>Menor Preço Auto Peças</h1>
+    <p>Entre com o seu usuário do sistema.</p>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="senha">Senha</label>
+    <input id="senha" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">Entrar</button>
+    <div class="msg" id="msgLogin"></div>
+  </form>
+</div>
+
+<!-- APP -->
+<div id="telaApp" class="oculto">
+  <header class="topo">
+    <div class="marca-loja">MENOR PREÇO<small>AUTO PEÇAS</small></div>
+    <nav class="nav">
+      <button class="ativo">Pesquisa</button>
+      <button disabled title="Próxima etapa">Vendas</button>
+      <button disabled title="Próxima etapa">Estoque</button>
+      <button disabled title="Próxima etapa">Notas</button>
+    </nav>
+    <div class="usuario">
+      <span class="nome" id="nomeUsuario"></span>
+      <button class="btn-carrinho" id="btnCarrinho" aria-label="Abrir carrinho">Carrinho <b id="qtdCarrinho">0</b></button>
+      <button class="link-branco" id="btnSair">Sair</button>
+    </div>
+  </header>
+
+  <div class="pagina">
+    <main>
+      <section class="caixa busca">
+        <div class="abas" role="tablist">
+          <button class="ativo" data-modo="codigo">Busca por código</button>
+          <button data-modo="veiculo">Busca por veículo</button>
+        </div>
+        <form class="linha-busca" id="formBusca">
+          <label for="q" class="oculto">Pesquisar</label>
+          <input id="q" placeholder="Código de qualquer marca, referência ou nome da peça" autocomplete="off" enterkeyhint="search">
+          <button class="btn" type="submit">Buscar</button>
+        </form>
+        <div class="opcoes">
+          <label><input type="checkbox" id="soAtivos" checked> Somente itens ativos</label>
+          <label><input type="checkbox" id="soVende"> Esconder códigos de referência</label>
+          <button class="btn sec peq oculto" id="btnGoogle" type="button">Mostrar fotos (entrar com Google)</button>
+        </div>
+      </section>
+      <div class="info-res" id="infoRes">Digite um código, por exemplo <b>LB55</b>, ou o nome de um carro na busca por veículo.</div>
+      <div id="resultados"></div>
+      <button class="btn sec mais oculto" id="btnMais">Carregar mais</button>
+    </main>
+
+    <aside class="caixa carrinho" id="carrinho" aria-label="Carrinho">
+      <h3>Itens da venda <button class="btn sec peq" id="btnLimpar">Limpar</button></h3>
+      <div class="lista" id="listaCarrinho"></div>
+      <div class="total-c"><span>Total</span><span id="totalCarrinho">R$ 0,00</span></div>
+      <button class="btn" disabled title="Próxima etapa">Finalizar venda</button>
+      <div class="aviso-c">Fechar a venda e emitir a nota entram na próxima etapa.</div>
+    </aside>
+  </div>
+</div>
+
+<div id="toast" class="toast oculto"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+/* =================== CONFIGURAÇÃO =================== */
+const SUPABASE_URL = "https://azuqmavikxrtjhyddilw.supabase.co";
+const SUPABASE_KEY = "sb_publishable_eMH2j-7TKxIe2iZzn6_0rA_pO6FR5xC";   // chave pública (as regras do banco protegem os dados)
+const GOOGLE_CLIENT_ID = "444474985654-9027j7r4p5j0dfk8pngmk2jjujtpm7rp.apps.googleusercontent.com"; // mesmo do catálogo (fotos no Drive)
+const POR_PAGINA = 15;
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const brl = v => v == null ? "" : Number(v).toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+const norm = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.remove("oculto"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.add("oculto"),2600); }
+
+let estado = { modo:"codigo", ids:[], pagina:0, termo:"", controlaEstoque:false };
+
+/* =================== LOGIN =================== */
+async function iniciar(){
+  const { data:{ session } } = await sb.auth.getSession();
+  mostrar(session);
+  sb.auth.onAuthStateChange((_e, s) => mostrar(s));
+}
+async function mostrar(session){
+  $("#telaLogin").classList.toggle("oculto", !!session);
+  $("#telaApp").classList.toggle("oculto", !session);
+  if (!session) return;
+  $("#nomeUsuario").textContent = session.user.email;
+  const { data } = await sb.from("config").select("controla_estoque").single();
+  estado.controlaEstoque = !!(data && data.controla_estoque);
+  $("#btnGoogle").classList.toggle("oculto", !!fotoToken());
+  renderCarrinho();
+  setTimeout(() => $("#q").focus(), 50);
+}
+$("#formLogin").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("#msgLogin").textContent = "Entrando…"; $("#msgLogin").className = "msg";
+  const { error } = await sb.auth.signInWithPassword({ email:$("#email").value.trim(), password:$("#senha").value });
+  if (error) { $("#msgLogin").textContent = "E-mail ou senha incorretos."; $("#msgLogin").className = "msg erro"; }
+});
+$("#btnSair").onclick = () => sb.auth.signOut();
+
+/* =================== BUSCA =================== */
+document.querySelectorAll(".abas button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".abas button").forEach(x => x.classList.toggle("ativo", x === b));
+  estado.modo = b.dataset.modo;
+  $("#q").placeholder = estado.modo === "codigo"
+    ? "Código de qualquer marca, referência ou nome da peça"
+    : "Carro, motor ou ano. Ex.: PALIO 1.0, ONIX 1.4, HB20";
+  $("#q").focus();
+});
+$("#formBusca").addEventListener("submit", e => { e.preventDefault(); buscar(); });
+$("#soAtivos").onchange = () => estado.termo && buscar();
+$("#soVende").onchange = () => estado.termo && renderPagina(true);
+$("#btnMais").onclick = () => renderPagina(false);
+
+async function buscar(){
+  const termo = $("#q").value.trim();
+  if (!termo) return;
+  estado.termo = termo;
+  $("#resultados").innerHTML = '<div class="carregando">Buscando…</div>';
+  $("#btnMais").classList.add("oculto");
+  const fn = estado.modo === "codigo" ? "buscar_itens" : "buscar_por_veiculo";
+  const { data, error } = await sb.rpc(fn, { p_q: termo, p_limite: 120, p_so_ativos: $("#soAtivos").checked });
+  if (error) { $("#resultados").innerHTML = ""; $("#infoRes").textContent = "Erro na busca: " + error.message; return; }
+  estado.ids = data.map(r => r.item_id);
+  estado.pagina = 0; estado.cache = {};
+  $("#infoRes").innerHTML = estado.ids.length
+    ? `<b>${estado.ids.length}${estado.ids.length >= 120 ? "+" : ""}</b> ${estado.ids.length === 1 ? "item encontrado" : "itens encontrados"} para “${esc(termo)}”`
+    : `Nada encontrado para “${esc(termo)}”.`;
+  renderPagina(true);
+}
+
+async function carregarItens(ids){
+  const { data, error } = await sb.from("itens")
+    .select("id,referencia,titulo,grupo,subgrupo,observacoes,ativo,desativado_em_estoque,controla_estoque," +
+            "item_marcas(id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao)," +
+            "aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)")
+    .in("id", ids);
+  if (error) throw error;
+  const porId = Object.fromEntries(data.map(x => [x.id, x]));
+  return ids.map(id => porId[id]).filter(Boolean);
+}
+
+async function renderPagina(reiniciar){
+  if (reiniciar) { estado.pagina = 0; $("#resultados").innerHTML = ""; }
+  const ini = estado.pagina * POR_PAGINA, fatia = estado.ids.slice(ini, ini + POR_PAGINA);
+  if (!fatia.length) { $("#btnMais").classList.add("oculto"); return; }
+  let itens;
+  try { itens = await carregarItens(fatia); }
+  catch (e) { toast("Erro ao carregar: " + e.message); return; }
+  const frag = document.createElement("div");
+  frag.innerHTML = itens.map(cardItem).join("");
+  $("#resultados").append(...frag.children);
+  estado.pagina++;
+  $("#btnMais").classList.toggle("oculto", estado.pagina * POR_PAGINA >= estado.ids.length);
+  carregarFotosVisiveis();
+}
+
+function anos(a){
+  const i = a.ano_ini || "…", f = a.ano_fim || "…";
+  return (a.ano_ini || a.ano_fim) ? `${esc(i)} > ${esc(f)}` : "";
+}
+
+function cardItem(it){
+  const termoN = estado.modo === "codigo" ? norm(estado.termo) : "";
+  const marcas = (it.item_marcas || []).filter(m => m.ativo).sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+  const vendem = marcas.filter(m => m.vende), refs = marcas.filter(m => !m.vende);
+  const contaEstoque = estado.controlaEstoque && it.controla_estoque;
+  const linhas = vendem.map(m => {
+    const achou = termoN && m.codigo_norm === termoN;
+    const est = contaEstoque ? `${Number(m.estoque_prateleira)} na prateleira${Number(m.estoque_excesso) ? ` · ${Number(m.estoque_excesso)} no excesso` : ""}` : "Estoque não controlado";
+    return `<tr class="${achou ? "achou" : ""}">
+      <td class="c-marca">${esc(m.marca)}</td>
+      <td class="c-cod">${esc(m.codigo || "—")}</td>
+      <td class="c-ean">${esc(m.gtin || "")}</td>
+      <td class="c-preco ${m.preco_venda == null ? "vazio" : ""}">${m.preco_venda == null ? "sem preço" : brl(m.preco_venda)}</td>
+      ${contaEstoque ? `<td class="c-est">${est}</td>` : ""}
+      <td class="c-acao"><input class="qtd" type="number" min="1" value="1" aria-label="Quantidade" id="q_${m.id}"><button class="btn peq" onclick="adicionar('${it.id}','${m.id}')">Adicionar</button></td>
+    </tr>`;
+  }).join("");
+  const refTxt = refs.length && !$("#soVende").checked
+    ? `<div class="referencias"><b>Referências:</b> ${refs.map(m => `${esc(m.marca)} ${esc(m.codigo || "")}`).join(" · ")}</div>` : "";
+  const aplic = (it.aplicacoes || []).sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+  let ultMont = "";
+  const aplicHtml = aplic.map(a => {
+    const m = a.montadora !== ultMont ? a.montadora : ""; ultMont = a.montadora;
+    return `<tr><td class="mont">${esc(m)}</td><td>${esc(a.modelo)}</td><td>${anos(a)}</td><td>${esc(a.obs || "")}</td></tr>`;
+  }).join("");
+  const fotos = (it.item_fotos || []).sort((a,b) => a.ordem - b.ordem).map(f => f.drive_id);
+  itensCarregados[it.id] = it;
+  return `<article class="caixa item" id="it_${it.id}">
+    <h2>${esc(it.titulo)}</h2>
+    <div class="sub">
+      <span>Ref.: <b>${esc(it.referencia)}</b></span>
+      ${it.grupo ? `<span>${esc(it.grupo)}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}</span>` : ""}
+      ${!it.ativo ? `<span class="tag off">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
+    </div>
+    <div class="item-corpo">
+      <div>
+        <div class="foto${fotos.length ? "" : " vazia"}" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">
+          <div class="sem">${fotos.length ? (fotoToken() ? "Carregando foto…" : "Clique em “Mostrar fotos” para ver") : "Sem foto"}</div>
+        </div>
+        <div class="ref-lado">${aplic.length} aplicações · ${marcas.length} códigos</div>
+      </div>
+      <div>
+        ${vendem.length ? `<table class="marcas"><thead><tr><th>MARCA</th><th>CÓDIGO</th><th>EAN</th><th>PREÇO</th>${contaEstoque ? "<th>ESTOQUE</th>" : ""}<th></th></tr></thead><tbody>${linhas}</tbody></table>`
+                        : `<div class="vazio-c">Nenhuma marca cadastrada para venda neste item.</div>`}
+        ${refTxt}
+      </div>
+    </div>
+    ${aplic.length ? `<div class="dobra"><button onclick="this.nextElementSibling.classList.toggle('oculto')">Aplicações (${aplic.length})</button>
+      <div class="${aplic.length > 12 ? "oculto" : ""}"><table class="aplic"><thead><tr><th>MONTADORA</th><th>MODELO</th><th>ANOS</th><th>OBS.</th></tr></thead><tbody>${aplicHtml}</tbody></table></div></div>` : ""}
+    ${it.observacoes ? `<div class="dobra"><button onclick="this.nextElementSibling.classList.toggle('oculto')">Observações</button><div class="obs oculto">${esc(it.observacoes)}</div></div>` : ""}
+  </article>`;
+}
+const itensCarregados = {};
+
+/* =================== FOTOS (Google Drive do catálogo) =================== */
+let tokenClient = null;
+function fotoToken(){
+  try { const t = JSON.parse(sessionStorage.getItem("gtoken") || "null"); return t && t.exp > Date.now() ? t.v : null; } catch(e){ return null; }
+}
+function pedirGoogle(silencioso){
+  if (!window.google || !google.accounts) { toast("Aguarde, carregando o Google…"); return; }
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: GOOGLE_CLIENT_ID,
+    scope: "https://www.googleapis.com/auth/drive.file",
+    callback: r => {
+      if (r.error) { if (!silencioso) toast("Não foi possível entrar no Google."); return; }
+      sessionStorage.setItem("gtoken", JSON.stringify({ v:r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 }));
+      try { localStorage.setItem("gfotos", "1"); } catch(e){}
+      $("#btnGoogle").classList.add("oculto");
+      document.querySelectorAll(".foto .sem").forEach(s => s.textContent = "Carregando foto…");
+      carregarFotosVisiveis();
+    }
+  });
+  tokenClient.requestAccessToken({ prompt: silencioso ? "" : "select_account" });
+}
+$("#btnGoogle").onclick = () => pedirGoogle(false);
+
+const urlFoto = {};
+async function baixarFoto(id){
+  if (urlFoto[id]) return urlFoto[id];
+  const t = fotoToken(); if (!t) return null;
+  try {
+    const cache = await caches.open("fotos-sistema");
+    let r = await cache.match("/foto/" + id);
+    if (!r) {
+      r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers:{ Authorization:"Bearer " + t } });
+      if (r.status === 401) { sessionStorage.removeItem("gtoken"); $("#btnGoogle").classList.remove("oculto"); return null; }
+      if (!r.ok) return null;
+      await cache.put("/foto/" + id, r.clone());
+    }
+    return urlFoto[id] = URL.createObjectURL(await r.blob());
+  } catch(e){ return null; }
+}
+async function mostrarFoto(box){
+  const lista = JSON.parse(box.dataset.fotos || "[]"); if (!lista.length) return;
+  const i = Number(box.dataset.i) || 0;
+  const u = await baixarFoto(lista[i]);
+  if (!u) { if (!fotoToken()) box.innerHTML = '<div class="sem">Clique em “Mostrar fotos” para ver</div>'; else box.innerHTML = '<div class="sem">Foto indisponível</div>'; return; }
+  box.innerHTML = `<img src="${u}" alt="Foto do item">` + (lista.length > 1
+    ? `<div class="nav-foto"><button aria-label="Foto anterior" onclick="trocarFoto(this,-1)">‹</button><button aria-label="Próxima foto" onclick="trocarFoto(this,1)">›</button></div>` : "");
+}
+function trocarFoto(btn, d){
+  const box = btn.closest(".foto"), n = JSON.parse(box.dataset.fotos).length;
+  box.dataset.i = (Number(box.dataset.i) + d + n) % n; mostrarFoto(box);
+}
+function carregarFotosVisiveis(){
+  if (!fotoToken()) return;
+  document.querySelectorAll(".foto:not([data-ok])").forEach(b => { b.dataset.ok = 1; mostrarFoto(b); });
+}
+// Se já autorizou antes, tenta pegar o acesso às fotos sem perguntar
+window.addEventListener("load", () => setTimeout(() => {
+  try { if (localStorage.getItem("gfotos") && !fotoToken()) pedirGoogle(true); } catch(e){}
+}, 800));
+
+/* =================== CARRINHO =================== */
+let carrinho = [];
+try { carrinho = JSON.parse(localStorage.getItem("carrinho") || "[]"); } catch(e){}
+function salvarCarrinho(){ try { localStorage.setItem("carrinho", JSON.stringify(carrinho)); } catch(e){} renderCarrinho(); }
+function adicionar(itemId, marcaId){
+  const it = itensCarregados[itemId], m = it.item_marcas.find(x => x.id === marcaId);
+  const q = Math.max(1, Number($("#q_" + marcaId).value) || 1);
+  const ex = carrinho.find(c => c.marca_id === marcaId);
+  if (ex) ex.qtd += q;
+  else carrinho.push({ marca_id:marcaId, item_id:itemId, titulo:it.titulo, marca:m.marca, codigo:m.codigo, preco:m.preco_venda, qtd:q });
+  salvarCarrinho();
+  toast(`${m.marca} ${m.codigo || ""} adicionado`);
+}
+function mudarQtd(i, d){ carrinho[i].qtd = Math.max(1, carrinho[i].qtd + d); salvarCarrinho(); }
+function remover(i){ carrinho.splice(i, 1); salvarCarrinho(); }
+$("#btnLimpar").onclick = () => { carrinho = []; salvarCarrinho(); };
+$("#btnCarrinho").onclick = () => $("#carrinho").classList.toggle("aberto");
+function renderCarrinho(){
+  const total = carrinho.reduce((s, c) => s + (c.preco || 0) * c.qtd, 0);
+  $("#qtdCarrinho").textContent = carrinho.reduce((s, c) => s + c.qtd, 0);
+  $("#totalCarrinho").textContent = brl(total);
+  $("#listaCarrinho").innerHTML = carrinho.length ? carrinho.map((c, i) => `
+    <div class="linha-c">
+      <div class="n">${esc(c.marca)} ${esc(c.codigo || "")}</div>
+      <div class="v">${c.preco == null ? "sem preço" : brl(c.preco * c.qtd)}</div>
+      <div class="d">${esc(c.titulo)}</div>
+      <div class="ctl"><button aria-label="Diminuir" onclick="mudarQtd(${i},-1)">−</button> ${c.qtd} un. <button aria-label="Aumentar" onclick="mudarQtd(${i},1)">+</button>
+        ${c.preco != null ? `<span>× ${brl(c.preco)}</span>` : ""}<button class="rm" onclick="remover(${i})">Remover</button></div>
+    </div>`).join("")
+    : '<div class="vazio-c">O carrinho está vazio.<br>Busque uma peça e clique em Adicionar.</div>';
+}
+
+iniciar();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {});
+</script>
+</body>
+</html>
