@@ -142,6 +142,16 @@ body.texto-grande .app{zoom:1.12}
 .cat-det{padding:0 14px 14px}
 mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
 
+/* foto ampliada */
+.lightbox{position:fixed;inset:0;background:rgba(10,16,24,.88);z-index:80;display:flex;align-items:center;justify-content:center;padding:40px}
+.lightbox img{max-width:92vw;max-height:86vh;object-fit:contain;background:#fff;border-radius:10px}
+.lb-fechar{position:absolute;top:16px;right:20px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.15);color:#fff;font-size:20px}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.15);color:#fff;font-size:30px;line-height:1}
+.lb-ant{left:20px}.lb-prox{right:20px}
+.lb-fechar:hover,.lb-nav:hover{background:rgba(255,255,255,.3)}
+.lb-conta{position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#fff;font-size:14px}
+.ean-op{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--linha)}
+
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(18,32,46,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
 .modal .card{width:560px;max-width:100%;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
@@ -218,6 +228,13 @@ mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
 </div>
 
 <div id="toast" class="toast oculto" role="status"></div>
+<div id="lightbox" class="lightbox oculto" role="dialog" aria-label="Foto ampliada" onclick="if(event.target===this)fecharLB()">
+  <button class="lb-fechar" onclick="fecharLB()" aria-label="Fechar">✕</button>
+  <button class="lb-nav lb-ant" onclick="navLB(-1)" aria-label="Foto anterior">‹</button>
+  <img id="lbImg" alt="Foto ampliada do item">
+  <button class="lb-nav lb-prox" onclick="navLB(1)" aria-label="Próxima foto">›</button>
+  <div id="lbConta" class="lb-conta"></div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -352,7 +369,7 @@ function telaVenda(){
     </div>
     <div class="lateral" id="lateral"></div>
   </div>
-  <div id="modalCli"></div><div id="catalogo"></div>`;
+  <div id="modalCli"></div><div id="catalogo"></div><div id="modalEan"></div>`;
   const inp = $("#busca"), ean = $("#buscaEan");
   inp.addEventListener("input", debounce(() => buscarCodigo(inp.value), 300));
   inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarCodigo(inp.value); } });
@@ -368,7 +385,7 @@ function telaVenda(){
 /* ---------- leitor de código de barras: digitação muito rápida terminando em Enter ---------- */
 const leitor = { buf: "", t: 0 };
 document.addEventListener("keydown", e => {
-  if (S.tela !== "venda" || $("#modalCli .modal") || document.querySelector("#catalogo .cat")) return;
+  if (S.tela !== "venda" || $("#modalCli .modal") || document.querySelector("#catalogo .cat") || document.querySelector("#modalEan .modal") || !$("#lightbox").classList.contains("oculto")) return;
   const agora = performance.now();
   if (e.key === "Enter") {
     const cod = leitor.buf; leitor.buf = "";
@@ -422,11 +439,11 @@ async function buscarEan(ean, adicionar){
   const cod = $("#busca"); if (cod) cod.value = "";
   renderResultados();
   if (adicionar) {
-    const m = ms.find(x => x.ativo) || ms[0], it = itensCache[m.item_id];
-    if (!it.ativo && !it.desativado_em_estoque) { toast("Item desativado: não pode ser vendido."); return; }
-    if (ms.length > 1) toast(`Atenção: o EAN ${ean} está em ${ms.length} marcas. Adicionei a primeira.`);
-    addItem(it.id, m.id);
     if (eanEl) { eanEl.value = ""; }
+    if (ms.length > 1) { escolherEan(ean, ms); return; }
+    const m = ms[0], it = itensCache[m.item_id];
+    if (!it.ativo && !it.desativado_em_estoque) { toast("Item desativado: não pode ser vendido."); return; }
+    addItem(it.id, m.id);
   }
 }
 async function mostrarItemNaBusca(id){
@@ -487,6 +504,22 @@ function linhaMarcaVenda(it, m, termo, contaItem, pode){
     <td style="text-align:right">${pode ? `<button class="btn-add" onclick="addItem('${it.id}','${m.id}')">Adicionar</button>` : `<button class="btn-add" disabled title="Item desativado: não pode ser vendido">Desativado</button>`}</td></tr>`;
 }
 function qtdMarca(id, d){ S.qtdMarca[id] = Math.max(1, (S.qtdMarca[id] || 1) + d); const e = document.getElementById("qm_" + id); if (e) e.textContent = S.qtdMarca[id]; }
+
+function escolherEan(ean, ms){
+  const linhas = ms.map(x => { const it = itensCache[x.item_id], m = it && it.item_marcas.find(y => y.id === x.id); return it && m ? { it, m } : null; }).filter(Boolean);
+  $("#modalEan").innerHTML = `<div class="modal" role="dialog" aria-label="Escolher marca do EAN"><div class="card">
+    <div style="font-size:18px;font-weight:700">Este EAN está em ${linhas.length} marcas</div>
+    <div class="muted">EAN <b class="num">${esc(ean)}</b>. Escolha qual vai para a venda.</div>
+    <div style="display:flex;flex-direction:column">${linhas.map(({it, m}) => { const pode = vendavel(it) && m.ativo;
+      return `<div class="ean-op"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(m.marca)} · <span class="num">${esc(m.codigo || "—")}</span>${m.observacao ? ` <span class="muted">(${esc(m.observacao)})</span>` : ""}</div>
+        <div class="muted">${esc(it.titulo)} · Ref. ${esc(it.referencia)}${!it.ativo ? " · DESATIVADO" : ""}${!m.ativo ? " · marca inativa" : ""}</div></div>
+        <div class="num" style="font-weight:600;white-space:nowrap">${m.preco_venda == null ? '<span class="tag w">sem preço</span>' : brl(m.preco_venda)}</div>
+        <button class="btn-add" ${pode ? "" : "disabled"} onclick="fecharEscolhaEan();addItem('${it.id}','${m.id}')">Adicionar</button></div>`; }).join("")}</div>
+    <button class="btn" onclick="fecharEscolhaEan()">Cancelar</button>
+  </div></div>`;
+  const b = document.querySelector("#modalEan .btn-add:not([disabled])"); if (b) b.focus();
+}
+function fecharEscolhaEan(){ $("#modalEan").innerHTML = ""; }
 
 /* ---------- carrinho sempre com o preço e o fiscal atuais ---------- */
 async function atualizarCarrinho(){
@@ -1067,9 +1100,20 @@ async function mostrarFoto(box){
   const i = Number(box.dataset.i) || 0; box.textContent = "Carregando foto…";
   const u = await baixarFoto(lista[i]);
   if (!u) { box.innerHTML = fotoToken() ? "Foto indisponível" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`; return; }
-  box.innerHTML = `<img src="${u}" alt="Foto do item">` + (lista.length > 1 ? `<div class="nf"><button aria-label="Foto anterior" onclick="trocaFoto(this,-1)">‹</button><button aria-label="Próxima foto" onclick="trocaFoto(this,1)">›</button></div>` : "");
+  box.innerHTML = `<img src="${u}" alt="Foto do item (clique para ampliar)" title="Clique para ampliar" style="cursor:zoom-in" onclick="ampliarFoto(this.closest('.foto'))">` + (lista.length > 1 ? `<div class="nf"><button aria-label="Foto anterior" onclick="trocaFoto(this,-1)">‹</button><button aria-label="Próxima foto" onclick="trocaFoto(this,1)">›</button></div>` : "");
 }
 function trocaFoto(b, d){ const box = b.closest(".foto"), n = JSON.parse(box.dataset.fotos).length; box.dataset.i = (Number(box.dataset.i) + d + n) % n; mostrarFoto(box); }
+const LB = { lista: [], i: 0 };
+function ampliarFoto(box){ LB.lista = JSON.parse(box.dataset.fotos || "[]"); LB.i = Number(box.dataset.i) || 0; $("#lightbox").classList.remove("oculto"); mostrarLB(); }
+async function mostrarLB(){
+  const u = await baixarFoto(LB.lista[LB.i]);
+  $("#lbImg").src = u || ""; $("#lbConta").textContent = LB.lista.length > 1 ? `${LB.i + 1} de ${LB.lista.length}` : "";
+  document.querySelectorAll("#lightbox .lb-nav").forEach(b => b.classList.toggle("oculto", LB.lista.length < 2));
+}
+function navLB(d){ LB.i = (LB.i + d + LB.lista.length) % LB.lista.length; mostrarLB(); }
+function fecharLB(){ $("#lightbox").classList.add("oculto"); }
+document.addEventListener("keydown", e => { if ($("#lightbox").classList.contains("oculto")) { if (e.key === "Escape" && $("#modalEan .modal")) fecharEscolhaEan(); return; }
+  if (e.key === "Escape") fecharLB(); if (e.key === "ArrowRight") navLB(1); if (e.key === "ArrowLeft") navLB(-1); });
 window.addEventListener("load", () => setTimeout(() => { try { if (localStorage.getItem("gfotos") && !fotoToken()) pedirGoogle(true); } catch(e){} }, 1000));
 
 iniciar();
