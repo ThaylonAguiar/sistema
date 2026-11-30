@@ -40,6 +40,14 @@ td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--azul-cl);color:var(--azul-txt);white-space:nowrap}
 .tag.w{background:#FFF1D1;color:#7A4E00}.tag.o{background:#DDF1E4;color:#1B5E34}.tag.d{background:#FBE3E3;color:#8E2323}.tag.c{background:#EEF0F3;color:var(--suave)}
 .scr{overflow:auto}
+.enc-t{width:100%;border-collapse:collapse}.enc-t th{font-size:12px;color:var(--suave);text-align:left;padding:4px 6px;border-bottom:1px solid var(--borda)}
+.enc-t .enc-l td{padding:8px 6px 2px;cursor:text}.enc-t .enc-l td[data-f]:hover{background:#EEF4F9}.enc-t td.enc-v{background:rgba(198,40,40,.08)}
+.enc-t .enc-sub td{font-size:12px;color:var(--suave);padding:0 6px 8px;border-bottom:1px solid var(--borda)}
+.enc-sp{flex:1;border:0;border-radius:4px;background:var(--borda);font-size:9px;line-height:1;padding:0;cursor:pointer}.enc-sp:hover{background:var(--azul,#0B5A8E);color:#fff}
+.enc-add{display:grid;grid-template-columns:minmax(0,1fr) 92px 120px 48px;gap:8px}
+@media (max-width:600px){.enc-add{grid-template-columns:92px minmax(0,1fr) 48px}.enc-add #encN{grid-column:1/-1}}
+.enc-card{border:1px solid var(--borda);border-radius:8px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:3px}.enc-card:hover,.enc-card.on{background:#EEF4F9;border-color:var(--borda2)}
+
 .muted{color:var(--suave);font-size:13px}
 .qty{display:flex;align-items:center;gap:6px}
 .qty button{min-width:36px}
@@ -280,7 +288,7 @@ function carregarVenda(){
 function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
 const TELAS = [
-  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["enc","Encomendas",1],["clientes","Clientes e distribuidores"],
+  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["enc","Encomendas"],["clientes","Clientes e distribuidores"],
   ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas",1],["func","Funcionários"],["extras","Extras"]
 ];
 const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
@@ -326,7 +334,7 @@ function ir(tela){
   $("#titulo").textContent = TITULOS[tela];
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos }[tela] || telaEmBreve;
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas }[tela] || telaEmBreve;
   f();
   window.scrollTo(0,0);
 }
@@ -1321,6 +1329,228 @@ async function imprimirOrc(id, formato){
   const w = window.open("", "_blank", formato === "80" ? "width=420,height=640" : "width=900,height=900"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Orçamento ${o.numero}</title><style>${css}</style></head><body>${corpo}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),300)}<\/script></body></html>`);
   w.document.close();
+}
+
+/* ============================== ENCOMENDAS (vindo do catálogo) ============================== */
+const ENC_DEF = { rows: [{n:"PIX OU DINHEIRO",p:50},{n:"CRÉDITO OU DÉBITO",p:55},{n:"PARCELADO 02X",p:60},{n:"PARCELADO 03X",p:65},{n:"PARCELADO 04X",p:70}], ent: "Em até 3 dias úteis" };
+const ENC_HDR = ["MENOR PREÇO AUTO PEÇAS","TELEFONE: 3625-6300 FIXO E WHATSAPP","SQ 12. Q 01. LOTE 14"];
+const encPad = n => String(n || "").padStart(6, "0");
+const encFm = c => (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const encCents = v => Math.round((Number(v) || 0) * 100);
+const encNum = v => { let s = String(v == null ? "" : v).trim().replace(/[R$\s]/g, ""); if (!s) return NaN; if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); return parseFloat(s); };
+const encUn = (x, r) => Math.round(encCents(x.v) * (1 + (Number(r.p) || 0) / 100));
+const encTots = o => o.pct.map(r => o.itens.reduce((s, x) => s + encUn(x, r) * x.q, 0));
+const encTxt = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+const encOrd = o => o.itens.map((x, i) => ({ x, i })).sort((a, b) => encTxt(a.x.n).localeCompare(encTxt(b.x.n), "pt", { numeric: true }));
+const encAbrev = n => n.replace("PARCELADO ", "").replace("CRÉDITO OU DÉBITO", "CRÉD./DÉB.").replace("PIX OU DINHEIRO", "PIX");
+function encPadrao(){ const c = (S.config && S.config.encomenda) || {}; return { rows: (c.rows && c.rows.length ? c.rows : ENC_DEF.rows).map(r => ({ n: r.n, p: r.p })), ent: c.ent != null ? c.ent : ENC_DEF.ent }; }
+function encVazia(){ const c = encPadrao(); return { id: null, numero: null, criado_em: null, veiculo: "", itens: [], obs: "", ent: c.ent, pct: c.rows, soma: false, dirty: false }; }
+function encGuardar(){ try { localStorage.setItem("encomenda", JSON.stringify(S.enc)); } catch(e){} }
+function encCarregar(){ try { const e = JSON.parse(localStorage.getItem("encomenda") || "null"); if (e && Array.isArray(e.itens)) return e; } catch(e){} return encVazia(); }
+function encMudou(){ S.enc.dirty = true; encGuardar(); }
+
+function telaEncomendas(){
+  if (!S.enc) S.enc = encCarregar();
+  $("#tela").innerHTML = `<div class="duas"><div class="card principal" id="encEd"></div>
+    <div class="card lateral"><div style="font-size:16px;font-weight:700">Encomendas salvas</div>
+      <input class="inp" id="encQ" placeholder="Carro, peça ou número (ex.: RADIADOR, CELTA, 12)" aria-label="Buscar encomenda" value="${esc(S.encQ || "")}">
+      <div class="muted" id="encCont"></div><div id="encLista" class="scr" style="max-height:640px;display:flex;flex-direction:column;gap:8px"></div></div></div>`;
+  $("#encQ").addEventListener("input", debounce(() => { S.encQ = $("#encQ").value; encFiltrar(); }, 200));
+  encDesenhar(); encListar();
+}
+function encDesenhar(){
+  const E = S.enc, rows = encOrd(E), T = encTots(E);
+  $("#encEd").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="font-size:18px;font-weight:700">Encomenda ${E.numero ? "nº " + E.numero : "(nova)"}${E.dirty && E.itens.length ? ' <span class="tag w" style="font-size:12px">não salva</span>' : ""}</div>
+      <button class="btn s" onclick="encNova()">➕ Nova encomenda</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn p" onclick="encSalvar()">💾 Salvar encomenda</button>
+      <button class="btn" onclick="encWhats()">📲 WhatsApp</button>
+      <button class="btn" onclick="encImprimir()">🖨 Imprimir</button>
+      <button class="btn" onclick="encPct()" title="Porcentagens por forma de pagamento">% Porcentagens</button>
+      <button class="btn" onclick="encSoma()" style="${E.soma ? "background:#1B5E34;border-color:#1B5E34;color:#fff" : ""}"
+        title="${E.soma ? "Total somado LIGADO: itens só no PIX e total no final com todas as formas. Clique para desligar." : "Total somado DESLIGADO: itens com todas as formas, sem total. Clique para ligar."}">💵 Total somado: ${E.soma ? "ligado" : "desligado"}</button></div>
+    <div><label class="lbl" for="encCar">Carro e detalhes</label>
+      <input id="encCar" class="inp" style="text-transform:uppercase" placeholder="Ex.: PALIO 1.0 8V SEM AR 2001" value="${esc(E.veiculo)}" oninput="S.enc.veiculo=this.value.toUpperCase();encMudou()"></div>
+    <div><label class="lbl">Adicionar item (valor do distribuidor)</label>
+      <div class="enc-add">
+        <input id="encN" class="inp" style="text-transform:uppercase" placeholder="Produto (ex.: RADIADOR-NOTUS)" aria-label="Produto" onkeydown="encKey(event)">
+        <div style="position:relative"><input id="encQt" class="inp" value="1" inputmode="numeric" aria-label="Quantidade" style="width:100%;padding-right:30px" onkeydown="encKey(event)">
+          <span style="position:absolute;right:4px;top:4px;bottom:4px;width:22px;display:flex;flex-direction:column;gap:2px">
+            <button type="button" class="enc-sp" title="Aumentar" onclick="encQ(1)">▲</button><button type="button" class="enc-sp" title="Diminuir" onclick="encQ(-1)">▼</button></span></div>
+        <input id="encV" class="inp" placeholder="Valor dist." inputmode="decimal" aria-label="Valor do distribuidor" onkeydown="encKey(event)">
+        <button class="btn p" title="Adicionar" aria-label="Adicionar item" onclick="encAdd()">+</button></div></div>
+    <table class="enc-t"><tr><th>Item</th><th style="text-align:right">V. original</th><th style="text-align:right">Qtd.</th><th></th></tr>
+      ${rows.length ? rows.map(({ x, i }) => `<tr class="enc-l"><td data-i="${i}" data-f="n" onclick="encEditar(this)">${esc(x.n)}</td>
+          <td class="num enc-v" data-i="${i}" data-f="v" style="text-align:right" onclick="encEditar(this)"><b>${encFm(encCents(x.v))}</b></td>
+          <td class="num" data-i="${i}" data-f="q" style="text-align:right" onclick="encEditar(this)">${x.q}</td>
+          <td style="width:40px"><button class="btn s" style="color:#8E2323" title="Excluir item" aria-label="Excluir item" onclick="encDel(${i})">✕</button></td></tr>
+        <tr class="enc-sub"><td colspan="4">${E.pct.map(r => esc(encAbrev(r.n)) + " <b class='num'>" + encFm(encUn(x, r)) + "</b>").join(" · ")}</td></tr>`).join("")
+      : `<tr><td colspan="4" class="muted">Nenhum item ainda.</td></tr>`}</table>
+    ${rows.length && E.soma ? `<div style="border-top:2px solid var(--borda);padding-top:8px"><div class="muted" style="margin-bottom:4px">Total geral</div>
+      ${E.pct.map((r, k) => `<div class="linha"><span>${esc(r.n)} (${r.p}%)</span><b class="num">R$ ${encFm(T[k])}</b></div>`).join("")}</div>` : ""}
+    <div class="muted" style="font-size:13px">Clique no nome, no valor ou na quantidade para alterar. Mudar o valor original recalcula todas as formas de pagamento.</div>
+    <div><label class="lbl" for="encEnt">Entrega</label><input id="encEnt" class="inp" value="${esc(E.ent)}" oninput="S.enc.ent=this.value;encMudou()"></div>
+    <div><label class="lbl" for="encObs">Observações</label><textarea id="encObs" class="inp" rows="3" style="min-height:76px;padding-top:10px" placeholder="Ex.: Sinal de 50%" oninput="S.enc.obs=this.value;encMudou()">${esc(E.obs)}</textarea></div>
+    ${E.criado_em ? `<div class="muted">Criada em ${new Date(E.criado_em).toLocaleString("pt-BR")}</div>` : ""}`;
+}
+function encEditar(td){
+  if (td.querySelector("input")) return;
+  const i = +td.dataset.i, f = td.dataset.f, it = S.enc.itens[i]; if (!it) return;
+  const old = f === "n" ? it.n : f === "q" ? String(it.q) : String(it.v).replace(".", ",");
+  td.innerHTML = `<input class="inp" style="min-height:36px;${f === "n" ? "text-transform:uppercase" : "text-align:right"}" value="${esc(old)}" ${f === "n" ? "" : 'inputmode="decimal"'}>`;
+  const inp = td.firstChild; inp.focus(); inp.select(); let feito = false;
+  const fim = ok => { if (feito) return; feito = true;
+    if (ok) { const v = inp.value.trim();
+      if (f === "n") { if (v) it.n = v.toUpperCase(); }
+      else if (f === "q") { const q = Math.round(encNum(v)); if (q >= 1) it.q = q; }
+      else { const n = encNum(v); if (!isNaN(n)) it.v = n; }
+      encMudou(); }
+    encDesenhar(); };
+  inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); fim(true); } else if (e.key === "Escape") fim(false); };
+  inp.onblur = () => fim(true);
+}
+function encQ(d){ const i = $("#encQt"); i.value = Math.max(1, (Math.round(encNum(i.value)) || 1) + d); }
+function encKey(e){
+  if (e.key === "Enter") { e.preventDefault(); encAdd(); }
+  else if (e.target.id === "encQt" && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); encQ(e.key === "ArrowUp" ? 1 : -1); }
+}
+function encAdd(){
+  const n = $("#encN").value.trim().toUpperCase(), q = Math.round(encNum($("#encQt").value || "1")), v = encNum($("#encV").value);
+  if (!n) { toast("Escreva o nome do produto."); $("#encN").focus(); return false; }
+  if (!(q >= 1)) { toast("Quantidade inválida."); $("#encQt").focus(); return false; }
+  if (isNaN(v)) { toast("Informe o valor do distribuidor."); $("#encV").focus(); return false; }
+  S.enc.itens.push({ n, q, v }); encMudou(); encDesenhar(); $("#encN").focus(); return true;
+}
+function encDel(i){ S.enc.itens.splice(i, 1); encMudou(); encDesenhar(); }
+function encSoma(){ S.enc.soma = !S.enc.soma; encMudou(); encDesenhar(); }
+function encNova(){
+  if (S.enc.dirty && S.enc.itens.length && !confirm("Começar uma encomenda nova sem salvar a atual?")) return;
+  S.enc = encVazia(); encGuardar(); encDesenhar(); $("#encCar").focus();
+}
+function encPendente(){ const n = $("#encN"), v = $("#encV"); if (n && n.value.trim() && v && v.value.trim()) return encAdd(); return true; }
+async function encSalvar(){
+  if (!encPendente()) return false;
+  const E = S.enc; if (!E.itens.length) { toast("Adicione ao menos um item."); return false; }
+  const reg = { veiculo: E.veiculo.trim() || null, itens: E.itens.map(i => ({ n: i.n, q: i.q, v: i.v })), pct: E.pct.map(r => ({ n: r.n, p: r.p })),
+    soma: !!E.soma, entrega: (E.ent || "").trim() || null, observacao: (E.obs || "").trim() || null, atualizado_em: new Date().toISOString() };
+  const r = E.id ? await sb.from("encomendas").update(reg).eq("id", E.id).select("id,numero,criado_em").single()
+                 : await sb.from("encomendas").insert(reg).select("id,numero,criado_em").single();
+  if (r.error) { toast("Não salvou: " + r.error.message); return false; }
+  Object.assign(E, { id: r.data.id, numero: r.data.numero, criado_em: r.data.criado_em, dirty: false });
+  encGuardar(); encDesenhar(); encListar(); toast(`Encomenda ${r.data.numero} salva.`); return true;
+}
+/* porcentagens */
+function encModal(h){ let m = $("#modalEnc"); if (!m) { m = document.createElement("div"); m.id = "modalEnc"; document.body.appendChild(m); } m.innerHTML = h; }
+function encPct(){
+  const E = S.enc;
+  encModal( `<div class="modal" role="dialog" aria-label="Porcentagens"><div class="card">
+    <div style="font-size:18px;font-weight:700">Porcentagens</div>
+    <div class="muted">Preço = valor do distribuidor + a porcentagem de cada linha.</div>
+    ${E.pct.map((r, k) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 20px;gap:8px;align-items:center">
+      <input class="inp" style="text-transform:uppercase" value="${esc(r.n)}" aria-label="Forma de pagamento" oninput="S.enc.pct[${k}].n=this.value.toUpperCase();encMudou()">
+      <input class="inp num" style="text-align:right" value="${r.p}" inputmode="decimal" aria-label="Porcentagem" oninput="const n=encNum(this.value);if(!isNaN(n)){S.enc.pct[${k}].p=n;encMudou()}"><span>%</span></div>`).join("")}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${gerente() ? `<button class="btn p" onclick="encPctPadrao()">Salvar como padrão</button>` : ""}
+      <button class="btn ${gerente() ? "" : "p"}" onclick="encModal('');encDesenhar()">Fechar</button></div>
+    <div class="muted" style="font-size:13px">Vale para esta encomenda na hora.${gerente() ? " “Salvar como padrão” usa estes valores (e a entrega) nas próximas." : " Só o gerente pode mudar o padrão."}</div></div></div>`);
+}
+async function encPctPadrao(){
+  const o = { rows: S.enc.pct.map(r => ({ n: r.n, p: r.p })), ent: S.enc.ent || ENC_DEF.ent };
+  const { error } = await sb.from("config").update({ encomenda: o }).eq("id", true);
+  if (error) return toast("Não salvou: " + error.message);
+  S.config.encomenda = o; toast("Porcentagens salvas como padrão.");
+}
+/* lista */
+async function encListar(){
+  const { data, error } = await sb.from("encomendas").select("*").order("criado_em", { ascending: false }).limit(500);
+  if (error) { $("#encLista").innerHTML = `<div class="muted">Erro: ${esc(error.message)}</div>`; return; }
+  S.encTodas = data || []; encFiltrar();
+}
+function encFiltrar(){
+  if (!$("#encLista")) return;
+  const T = encTxt(S.encQ || "").split(/\s+/).filter(Boolean);
+  const L = (S.encTodas || []).filter(o => { const s = encTxt((o.veiculo || "") + " " + o.numero + " " + (o.itens || []).map(i => i.n).join(" "));
+    return T.every(t => s.includes(t) || (/^\d+$/.test(t) && +o.numero === +t)); });
+  $("#encCont").textContent = L.length + " encomenda(s)";
+  $("#encLista").innerHTML = L.slice(0, 200).map(o => `<div class="enc-card ${S.enc && S.enc.id === o.id ? "on" : ""}" role="button" tabindex="0" onclick="encAbrir('${o.id}')" onkeydown="if(event.key==='Enter')encAbrir('${o.id}')">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>Nº ${o.numero} · ${esc(o.veiculo || "(sem carro)")}</b>
+        <button class="btn s" style="color:#8E2323;min-height:28px" title="Excluir encomenda" aria-label="Excluir encomenda ${o.numero}" onclick="event.stopPropagation();encExcluir('${o.id}',${o.numero})">✕</button></div>
+      <div class="muted" style="font-size:12px">${new Date(o.criado_em).toLocaleString("pt-BR")}</div>
+      <div class="muted" style="font-size:13px">${esc((o.itens || []).map(i => i.q + "x " + i.n).join(" · "))}</div></div>`).join("")
+    || `<div class="muted">Nenhuma encomenda${T.length ? " encontrada" : " salva ainda"}.</div>`;
+}
+function encAbrir(id){
+  const o = (S.encTodas || []).find(x => x.id === id); if (!o) return;
+  if (S.enc.dirty && S.enc.itens.length && S.enc.id !== id && !confirm("Abrir outra encomenda sem salvar a atual?")) return;
+  S.enc = { id: o.id, numero: o.numero, criado_em: o.criado_em, veiculo: o.veiculo || "", itens: (o.itens || []).map(i => ({ n: i.n, q: i.q, v: i.v })),
+    obs: o.observacao || "", ent: o.entrega || "", pct: (o.pct && o.pct.length ? o.pct : encPadrao().rows).map(r => ({ n: r.n, p: r.p })), soma: !!o.soma, dirty: false };
+  encGuardar(); encDesenhar(); encFiltrar(); window.scrollTo(0, 0);
+}
+async function encExcluir(id, n){
+  if (!confirm(`Excluir a encomenda ${n}? Não dá para desfazer.`)) return;
+  const { error } = await sb.from("encomendas").delete().eq("id", id); if (error) return toast("Erro: " + error.message);
+  if (S.enc.id === id) { S.enc = encVazia(); encGuardar(); encDesenhar(); }
+  toast("Encomenda excluída."); encListar();
+}
+/* impressão 80 mm (igual ao catálogo) */
+function encCopia(){ const E = S.enc; return { numero: E.numero, veiculo: E.veiculo.trim(), itens: E.itens, obs: (E.obs || "").trim(), ent: (E.ent || "").trim(), pct: E.pct, soma: !!E.soma }; }
+async function encImprimir(){
+  if (!await encSalvar()) return;
+  const o = encCopia(), rows = encOrd(o), T = encTots(o), dt = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const CG = (o.soma ? [56, 20, 24] : [44, 28, 28]).map(w => `<col style="width:${w}%">`).join(""), tb = `<table class="f"><colgroup>${CG}</colgroup>`;
+  const h = `<!doctype html><html><head><meta charset="utf-8"><title>Encomenda ${encPad(o.numero)}</title><style>@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0}body{width:72mm;margin:0 4mm;padding:3mm 0 6mm;font:700 9px/1.3 "Courier New",Courier,monospace;color:#000}.c{text-align:center}.b{font-size:11px}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:8px;border-bottom:1px solid #000;padding:1px 0}td{vertical-align:top;padding:1px 0}table.f{table-layout:fixed}td.r,th.r{text-align:right;white-space:nowrap;padding-left:5px}.it{margin-top:7px}.tg{margin-top:9px;font-size:10px;border-top:1px solid #000;padding-top:3px}.sp{height:6mm}</style></head><body>
+    <div class="c b">${esc(ENC_HDR[0])}</div><div class="c">${esc(ENC_HDR[1])}</div><div class="c">${esc(ENC_HDR[2])}</div><br>
+    <div style="font-size:10px">${esc(o.veiculo || "-")}</div>${o.ent ? `<div>ENTREGA: ${esc(o.ent.toUpperCase())}</div>` : ""}<br>
+    ${tb}<tr><th>TITULO</th><th class="r">V.UNIT.</th><th class="r">V.TOTAL</th></tr></table>
+    ${rows.map(({ x }) => { const nm = esc(x.n) + " (" + String(x.q).padStart(2, "0") + ")";
+      return o.soma ? `<div class="it">${tb}<tr><td>${nm}</td><td class="r">${encFm(encUn(x, o.pct[0]))}</td><td class="r">${encFm(encUn(x, o.pct[0]) * x.q)}</td></tr></table></div>`
+        : `<div class="it">${nm}</div>${tb}${o.pct.map(r => `<tr><td>${esc(r.n)}</td><td class="r">${encFm(encUn(x, r))}</td><td class="r">${encFm(encUn(x, r) * x.q)}</td></tr>`).join("")}</table>`; }).join("")}
+    ${o.soma ? `<div class="tg">TOTAL GERAL</div>${tb}${o.pct.map((r, m) => `<tr><td>${esc(r.n)}</td><td class="r"></td><td class="r">${encFm(T[m])}</td></tr>`).join("")}</table>` : ""}
+    ${o.obs ? `<div style="margin-top:6px">OBS: ${esc(o.obs)}</div>` : ""}
+    <div class="sp"></div><div>DATA: ${dt}</div><div>ENC. ${encPad(o.numero)}</div>
+    <script>window.onload=()=>{window.print();setTimeout(()=>window.close(),300)}<\/script></body></html>`;
+  const w = window.open("", "_blank", "width=420,height=700"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
+  w.document.write(h); w.document.close();
+}
+/* imagem para WhatsApp (igual ao catálogo) */
+function encQuebra(c, t, w){ const ws = String(t).split(/\s+/), L = []; let l = ""; for (const p of ws) { const x = l ? l + " " + p : p; if (c.measureText(x).width > w && l) { L.push(l); l = p; } else l = x; } if (l) L.push(l); return L.length ? L : [""]; }
+function encImagem(o){
+  const W_ = 680, P = 26, F = '"Segoe UI",Arial,sans-serif', cv = document.createElement("canvas"), c = cv.getContext("2d"), rows = encOrd(o), T = encTots(o);
+  c.font = "400 19px " + F; let wu = c.measureText("V. UNIT.").width, wt = c.measureText("V. TOTAL").width;
+  const L = rows.map(({ x }) => o.pct.map(r => ({ u: encUn(x, r), t: encUn(x, r) * x.q })));
+  L.forEach(a => a.forEach(z => { wu = Math.max(wu, c.measureText(encFm(z.u)).width); wt = Math.max(wt, c.measureText(encFm(z.t)).width); })); T.forEach(t => { wt = Math.max(wt, c.measureText(encFm(t)).width); }); wu += 26; wt += 26;
+  const xt = W_ - P, xu = xt - wt, cn = xu - wu - P - 8; c.font = "700 21px " + F;
+  const hd = rows.map(({ x }) => encQuebra(c, x.n + " (" + String(x.q).padStart(2, "0") + ")", o.soma ? cn : W_ - P * 2)), cr = encQuebra(c, o.veiculo || "-", W_ - P * 2), ob = o.obs ? encQuebra(c, o.obs, W_ - P * 2) : [];
+  const N = o.pct.length, NI = o.soma ? 0 : N, mult = !!o.soma;
+  const H = 100 + 30 + cr.length * 26 + (o.ent ? 30 : 0) + 14 + 30 + hd.reduce((s, l) => s + l.length * 26 + 10 + NI * 28 + 14, 0) + (mult ? 44 + N * 28 + 14 : 0) + (ob.length ? 36 + ob.length * 24 + 6 : 0) + 56;
+  cv.width = W_; cv.height = H;
+  c.fillStyle = "#fff"; c.fillRect(0, 0, W_, H); c.fillStyle = "#1a1d21"; c.fillRect(0, 0, W_, 92); c.fillStyle = "#fff"; c.textAlign = "center";
+  c.font = "700 27px " + F; c.fillText(ENC_HDR[0], W_ / 2, 38); c.font = "400 16px " + F; c.fillText(ENC_HDR[1], W_ / 2, 63); c.fillText(ENC_HDR[2], W_ / 2, 83);
+  let y = 132; c.textAlign = "left"; c.fillStyle = "#111"; c.font = "700 22px " + F; cr.forEach((l, k) => c.fillText(l, P, y + k * 26)); y += cr.length * 26 - 6;
+  if (o.ent) { c.fillStyle = "#555"; c.font = "400 17px " + F; c.fillText("ENTREGA: " + o.ent.toUpperCase(), P, y + 18); y += 30; }
+  y += 10; c.fillStyle = "#eee"; c.fillRect(P, y, W_ - P * 2, 30); c.fillStyle = "#444"; c.font = "700 14px " + F; c.textAlign = "left"; c.fillText("FORMA DE PAGAMENTO", P + 8, y + 20);
+  c.textAlign = "right"; c.fillText("V. UNIT.", xu - 8, y + 20); c.fillText("V. TOTAL", xt - 8, y + 20); y += 30;
+  rows.forEach(({ x }, k) => { y += 6; c.textAlign = "left"; c.fillStyle = "#111"; c.font = "700 21px " + F; hd[k].forEach((t, j) => c.fillText(t, P + 4, y + 22 + j * 26));
+    if (o.soma) { c.textAlign = "right"; c.font = "400 19px " + F; c.fillText(encFm(L[k][0].u), xu - 8, y + 22); c.font = "700 19px " + F; c.fillText(encFm(L[k][0].t), xt - 8, y + 22); }
+    y += hd[k].length * 26 + 4;
+    o.pct.slice(0, NI).forEach((r, m) => { c.textAlign = "left"; c.fillStyle = "#333"; c.font = "400 18px " + F; c.fillText(r.n, P + 14, y + 20); c.textAlign = "right"; c.font = "400 19px " + F; c.fillText(encFm(L[k][m].u), xu - 8, y + 20); c.fillStyle = "#111"; c.font = "700 19px " + F; c.fillText(encFm(L[k][m].t), xt - 8, y + 20); y += 28; });
+    y += 8; c.fillStyle = "#ddd"; c.fillRect(P, y, W_ - P * 2, 1); });
+  if (mult) { y += 8; c.fillStyle = "#1a1d21"; c.fillRect(P, y, W_ - P * 2, 36); c.fillStyle = "#fff"; c.textAlign = "left"; c.font = "700 18px " + F; c.fillText("TOTAL GERAL", P + 12, y + 25); y += 36;
+    o.pct.forEach((r, m) => { c.textAlign = "left"; c.fillStyle = "#333"; c.font = "400 18px " + F; c.fillText(r.n, P + 14, y + 20); c.textAlign = "right"; c.fillStyle = "#111"; c.font = "700 20px " + F; c.fillText("R$ " + encFm(T[m]), xt - 8, y + 21); y += 28; }); }
+  if (ob.length) { y += 34; c.textAlign = "left"; c.fillStyle = "#c62828"; c.font = "700 14px " + F; c.fillText("OBSERVAÇÕES", P, y); c.fillStyle = "#111"; c.font = "400 18px " + F; ob.forEach((l, k) => c.fillText(l, P, y + 24 + k * 24)); y += ob.length * 24 + 6; }
+  c.textAlign = "left"; c.fillStyle = "#666"; c.font = "400 16px " + F; c.fillText("DATA: " + new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }), P, H - 20);
+  c.textAlign = "right"; c.fillText("ENC. " + encPad(o.numero), W_ - P, H - 20); return cv;
+}
+async function encWhats(){
+  if (!await encSalvar()) return;
+  try {
+    toast("Gerando imagem…");
+    const o = encCopia(), b = await new Promise(r => encImagem(o).toBlob(r, "image/png")), nm = "encomenda-" + encPad(o.numero) + ".png", f = new File([b], nm, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: "Encomenda " + o.numero }); return; } catch(e) { if (e && e.name === "AbortError") return; } }
+    if (navigator.clipboard && window.ClipboardItem) { try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Imagem copiada: cole (Ctrl+V) no WhatsApp."); return; } catch(e){} }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = nm; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Imagem baixada.");
+  } catch(e) { toast("Não foi possível gerar a imagem: " + (e.message || e)); }
 }
 
 /* ============================== CLIENTES ============================== */
