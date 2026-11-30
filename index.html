@@ -4,407 +4,737 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sistema · Menor Preço Auto Peças</title>
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#12202E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-:root{
-  --verde:#0f766e; --verde-esc:#0b5a54; --verde-cl:#e6f4f2;
-  --fundo:#f3f5f7; --card:#fff; --borda:#e2e6ea; --texto:#1c2430; --suave:#5d6875;
-  --alerta:#b45309; --erro:#b91c1c; --ok:#15803d;
-  --raio:10px; --sombra:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);
-}
+:root{--azul:#0B5A8E;--azul-esc:#094A75;--azul-cl:#E6F0F7;--azul-txt:#0B4B76;--menu:#12202E;--menu-at:#1F4766;
+  --fundo:#F4F5F7;--borda:#DDE1E7;--borda2:#C9CFD8;--linha:#EBEEF2;--texto:#1B2430;--suave:#5B6675}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
-button,input,select{font:inherit}
-button{cursor:pointer}
+html,body{margin:0;min-height:100%}
+body{font-family:'IBM Plex Sans',system-ui,sans-serif;color:var(--texto);background:var(--fundo);font-size:15px}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit}
 .oculto{display:none!important}
+.btn{border:1px solid var(--borda2);background:#fff;color:var(--texto);border-radius:8px;padding:0 14px;min-height:44px;font-size:14px;font-weight:500}
+.btn:hover{background:#F0F2F5}
+.btn.p{background:var(--azul);border-color:var(--azul);color:#fff}
+.btn.p:hover{background:var(--azul-esc)}
+.btn.s{min-height:36px;padding:0 10px;font-size:13px}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.chip{min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:500;border:1px solid var(--borda2);background:#fff;color:var(--texto)}
+.chip.on{border-color:var(--azul);background:var(--azul);color:#fff}
+.aba{min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600;border:1px solid var(--borda2);background:#fff;color:var(--texto)}
+.aba.on{border-color:var(--azul);background:var(--azul-cl);color:var(--azul-txt)}
+.card{background:#fff;border:1px solid var(--borda);border-radius:12px;padding:18px}
+.lbl{font-size:12px;color:var(--suave);font-weight:500;letter-spacing:.02em;text-transform:uppercase}
+.inp{width:100%;min-height:44px;border:1px solid var(--borda2);border-radius:8px;padding:0 12px;font-size:14px;background:#fff;color:var(--texto)}
+.inp:focus{outline:2px solid rgba(11,90,142,.25);border-color:var(--azul)}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:'IBM Plex Mono',monospace}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--suave);font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:8px 10px;border-bottom:1px solid var(--borda);white-space:nowrap;background:#fff;position:sticky;top:0}
+td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--azul-cl);color:var(--azul-txt);white-space:nowrap}
+.tag.w{background:#FFF1D1;color:#7A4E00}.tag.o{background:#DDF1E4;color:#1B5E34}.tag.d{background:#FBE3E3;color:#8E2323}.tag.c{background:#EEF0F3;color:var(--suave)}
+.scr{overflow:auto}
+.muted{color:var(--suave);font-size:13px}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{min-width:36px}
+.qty span{min-width:24px;text-align:center}
+.linha{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.grade2{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 
-/* ---------- topo ---------- */
-.topo{position:sticky;top:0;z-index:20;background:var(--verde);color:#fff;display:flex;align-items:center;gap:18px;padding:10px 20px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
-.marca-loja{font-weight:800;letter-spacing:.3px;line-height:1.05;font-size:17px;white-space:nowrap}
-.marca-loja small{display:block;font-weight:500;font-size:11px;opacity:.85;letter-spacing:1.5px}
-.nav{display:flex;gap:4px;flex:1}
-.nav button{background:transparent;border:0;color:#fff;padding:8px 14px;border-radius:8px;font-size:15px;opacity:.85}
-.nav button.ativo,.nav button:hover{background:rgba(255,255,255,.14);opacity:1}
-.nav button[disabled]{opacity:.45;cursor:default;background:transparent}
-.usuario{display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap}
-.btn-carrinho{position:relative;background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:8px;padding:8px 12px;display:none}
-.btn-carrinho b{position:absolute;top:-6px;right:-6px;background:#f59e0b;color:#111;border-radius:999px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px}
-.link-branco{background:none;border:0;color:#fff;text-decoration:underline;opacity:.85;padding:4px}
+/* layout */
+.app{display:flex;min-height:100vh}
+.menu{flex:0 0 240px;background:var(--menu);color:#fff;padding:18px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow:auto}
+.menu .logo{padding:4px 10px 14px}
+.menu .logo small{display:block;font-size:12px;letter-spacing:.08em;color:#9FB3C6;font-weight:600}
+.menu .logo b{display:block;font-size:18px;line-height:1.2;margin-top:2px}
+.menu button.it{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0 12px;border:0;border-radius:8px;font-size:14px;font-weight:500;text-align:left;color:#fff;background:transparent}
+.menu button.it:hover{background:rgba(255,255,255,.06)}
+.menu button.it.on{background:var(--menu-at)}
+.menu button.it span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu button.it .breve{margin-left:auto;font-size:10px;color:#9FB3C6;letter-spacing:.04em;white-space:nowrap;flex:none}
+.menu .rodape{margin-top:auto;padding:14px 10px 0;font-size:12px;color:#9FB3C6;line-height:1.5}
+.menu .rodape button{background:none;border:0;color:#cfe0ee;text-decoration:underline;padding:0;font-size:12px}
+.conteudo{flex:1;min-width:0;padding:22px 26px;display:flex;flex-direction:column;gap:18px}
+.cab{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.cab h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.01em}
+.topo-cel{display:none}
+.msg{background:#FFF1D1;color:#5E3B00;border:1px solid #F0D58C;border-radius:10px;padding:12px 16px;font-size:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.msg.ok{background:#DDF1E4;color:#1B5E34;border-color:#A9D8B9}
+.duas{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.duas > .principal{flex:999 1 520px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.duas > .lateral{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:14px}
 
-/* ---------- layout ---------- */
-.pagina{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:20px;max-width:1500px;margin:0 auto}
-.caixa{background:var(--card);border:1px solid var(--borda);border-radius:var(--raio);box-shadow:var(--sombra)}
-.busca{padding:16px}
-.abas{display:inline-flex;background:#eef1f4;border-radius:10px;padding:4px;gap:4px;margin-bottom:12px;flex-wrap:wrap}
-.abas button{border:0;background:transparent;padding:8px 14px;border-radius:8px;font-weight:600;color:var(--suave)}
-.abas button.ativo{background:var(--verde);color:#fff}
-.linha-busca{display:flex;gap:8px}
-.linha-busca input{flex:1;min-width:0;border:1px solid var(--borda);border-radius:8px;padding:11px 12px;font-size:16px;outline:none}
-.linha-busca input:focus{border-color:var(--verde);box-shadow:0 0 0 3px rgba(15,118,110,.15)}
-.btn{border:0;border-radius:8px;padding:10px 16px;font-weight:600;background:var(--verde);color:#fff}
-.btn:hover{background:var(--verde-esc)}
-.btn.sec{background:#eef1f4;color:var(--texto)}
-.btn.sec:hover{background:#e2e6ea}
-.btn.peq{padding:6px 12px;font-size:13px}
-.btn[disabled]{opacity:.5;cursor:default}
-.opcoes{display:flex;gap:18px;margin-top:10px;color:var(--suave);font-size:14px;flex-wrap:wrap;align-items:center}
-.opcoes label{display:flex;gap:6px;align-items:center;cursor:pointer}
-.info-res{margin:14px 2px 10px;color:var(--suave);font-size:14px}
-
-/* ---------- card do item ---------- */
-.item{padding:20px 22px;margin-bottom:16px}
-.item h2{margin:0 0 4px;color:var(--verde);font-size:19px;line-height:1.25}
-.item .sub{color:var(--suave);font-size:13px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap}
-.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef1f4;color:var(--suave);letter-spacing:.3px}
-.tag.off{background:#fde8e8;color:var(--erro)}
-.item-corpo{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px}
-.foto{width:190px;height:170px;border-radius:8px;background:#f6f7f9;border:1px solid var(--borda);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+/* venda */
+.res-item{text-align:left;background:#fff;border:0;border-bottom:1px solid var(--linha);padding:12px 4px;min-height:56px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--texto);width:100%}
+.res-item:hover{background:#F7F9FB}
+.res-item .t{flex:1 1 260px;min-width:0}
+.res-item .t b{display:block;font-weight:600;font-size:15px}
+.res-item .t span{display:block;font-size:12px;color:var(--suave);margin-top:2px}
+.foto{flex:0 0 150px;width:150px;height:150px;border:1px dashed var(--borda2);border-radius:10px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:var(--suave);padding:8px;overflow:hidden;position:relative;background:#fff}
 .foto img{max-width:100%;max-height:100%;object-fit:contain}
-.foto .sem{color:#9aa4b0;font-size:12px;text-align:center;padding:10px}
-.foto .nav-foto{position:absolute;bottom:6px;right:6px;display:flex;gap:4px}
-.foto .nav-foto button{border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:6px;width:26px;height:26px;padding:0}
-.ref-lado{font-size:12px;color:var(--suave);margin-top:8px}
-.ref-lado b{color:var(--verde)}
+.foto .nf{position:absolute;bottom:4px;right:4px;display:flex;gap:4px}
+.foto .nf button{border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:6px;width:26px;height:26px;padding:0}
+tr.achou td{background:#FFF8E1}
+.btn-add{min-height:36px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:600;border:1px solid var(--azul);background:var(--azul);color:#fff}
+.inp.peq{min-height:36px;width:78px;padding:0 8px}
+.fiscal{background:#F7F9FB;border:1px solid var(--linha);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.fiscal label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--suave);font-weight:500}
+.total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--borda);padding-top:10px}
+.total b{font-size:26px}
 
-table.marcas{width:100%;border-collapse:collapse}
-table.marcas th{text-align:left;font-size:12px;letter-spacing:.6px;color:var(--suave);font-weight:700;padding:6px 8px;border-bottom:2px solid var(--borda)}
-table.marcas td{padding:9px 8px;border-bottom:1px solid #eef0f2;vertical-align:middle}
-table.marcas tr.achou td{background:#fff8e1}
-.c-marca{font-weight:600}
-.c-cod{color:var(--verde);font-weight:700}
-.c-ean{color:var(--suave);font-size:12px;font-variant-numeric:tabular-nums}
-.c-preco{font-weight:700;color:var(--verde);font-size:16px;white-space:nowrap}
-.c-preco.vazio{color:#9aa4b0;font-weight:500;font-size:13px}
-.c-est{font-size:12px;color:var(--suave);white-space:nowrap}
-.c-acao{text-align:right;white-space:nowrap}
-.qtd{width:54px;border:1px solid var(--borda);border-radius:6px;padding:6px;text-align:center;margin-right:6px}
-.referencias{margin-top:10px;font-size:13px;color:var(--suave)}
-.referencias b{color:var(--texto);font-weight:600}
-.dobra{margin-top:14px;border-top:1px solid var(--borda);padding-top:10px}
-.dobra > button{background:none;border:0;color:var(--verde);font-weight:700;padding:4px 0}
-table.aplic{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-table.aplic th{text-align:left;color:var(--suave);font-size:11px;letter-spacing:.6px;padding:5px 6px;border-bottom:1px solid var(--borda)}
-table.aplic td{padding:5px 6px;border-bottom:1px solid #f1f3f5}
-table.aplic td.mont{font-weight:700;color:var(--verde)}
-.obs{white-space:pre-wrap;font-size:13px;color:var(--suave);margin-top:8px;background:#fafbfc;border-radius:8px;padding:10px}
-.mais{display:block;margin:6px auto 30px}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(18,32,46,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal .card{width:560px;max-width:100%;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.cli-op{display:flex;justify-content:space-between;gap:10px;width:100%;min-height:48px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--linha);background:#fff;padding:0 12px;font-size:14px;color:var(--texto)}
+.cli-op:hover{background:#F7F9FB}
+.form-cad{background:var(--fundo);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
 
-/* ---------- carrinho ---------- */
-.carrinho{position:sticky;top:76px;align-self:start;padding:18px;max-height:calc(100vh - 96px);display:flex;flex-direction:column}
-.carrinho h3{margin:0 0 12px;color:var(--verde);font-size:18px;display:flex;justify-content:space-between;align-items:center}
-.carrinho .lista{overflow:auto;flex:1;min-height:60px}
-.vazio-c{color:var(--suave);text-align:center;padding:30px 10px;font-size:14px}
-.linha-c{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid #eef0f2;font-size:14px}
-.linha-c .n{font-weight:600}
-.linha-c .d{color:var(--suave);font-size:12px;grid-column:1}
-.linha-c .v{font-weight:700;text-align:right}
-.linha-c .ctl{grid-column:1/3;display:flex;gap:6px;align-items:center;font-size:13px;color:var(--suave)}
-.linha-c .ctl button{border:1px solid var(--borda);background:#fff;border-radius:6px;width:28px;height:28px;padding:0}
-.linha-c .ctl .rm{margin-left:auto;width:auto;padding:0 8px;color:var(--erro);border-color:#f3d1d1}
-.total-c{display:flex;justify-content:space-between;font-size:17px;font-weight:800;padding:14px 0 12px}
-.aviso-c{font-size:12px;color:var(--suave);margin-top:8px;text-align:center}
+/* painel */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.kpi .v{font-size:28px;font-weight:700;margin-top:6px}
 
-/* ---------- login ---------- */
-.tela-login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,var(--verde) 0%,#134e4a 100%)}
-.login{width:100%;max-width:380px;padding:30px}
-.login h1{margin:0 0 4px;color:var(--verde);font-size:22px}
-.login p{margin:0 0 20px;color:var(--suave);font-size:14px}
-.login label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
-.login input{width:100%;border:1px solid var(--borda);border-radius:8px;padding:11px 12px;font-size:16px}
-.login .btn{width:100%;margin-top:18px;padding:12px}
-.msg{font-size:13px;margin-top:12px;min-height:18px}
-.msg.erro{color:var(--erro)}
+/* login */
+.tela-login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--menu)}
+.login{width:100%;max-width:380px;display:flex;flex-direction:column;gap:8px;padding:28px}
+.login h1{margin:0;font-size:22px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#12202E;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:90vw}
 
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1c2430;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-.carregando{color:var(--suave);padding:30px;text-align:center}
-
-/* ---------- celular ---------- */
-@media (max-width:1000px){
-  .pagina{grid-template-columns:1fr;padding:12px;gap:12px}
-  .carrinho{position:fixed;left:0;right:0;bottom:0;top:auto;max-height:75vh;border-radius:16px 16px 0 0;z-index:30;transform:translateY(105%);transition:transform .2s}
-  .carrinho.aberto{transform:none}
-  .btn-carrinho{display:inline-block}
-  .nav{display:none}
-  .topo{padding:10px 12px;gap:10px}
-  .usuario .nome{display:none}
+@media (max-width:900px){
+  .app{flex-direction:column}
+  .menu{position:fixed;inset:0 30% 0 0;z-index:40;height:100vh;transform:translateX(-105%);transition:transform .2s;max-width:300px}
+  .menu.aberto{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.4)}
+  .topo-cel{display:flex;align-items:center;gap:12px;background:var(--menu);color:#fff;padding:10px 14px;position:sticky;top:0;z-index:30}
+  .topo-cel button{background:rgba(255,255,255,.1);border:0;color:#fff;border-radius:8px;min-height:40px;padding:0 12px;font-size:15px}
+  .topo-cel b{font-size:16px}
+  .conteudo{padding:14px;gap:14px}
+  .cab h1{font-size:21px}
+  .foto{flex-basis:110px;width:110px;height:110px}
+  td,th{padding:8px 6px}
 }
 @media (max-width:640px){
-  .item{padding:14px}
-  .item-corpo{grid-template-columns:1fr}
-  .foto{width:100%;height:200px}
-  .foto.vazia{display:none}
-  table.marcas thead{display:none}
-  table.marcas tr{display:grid;grid-template-columns:1fr auto;padding:8px 0;border-bottom:1px solid #eef0f2}
-  table.marcas td{border:0;padding:2px 4px}
-  table.marcas td.c-ean,table.marcas td.c-est{grid-column:1}
-  table.marcas td.c-preco{grid-column:2;grid-row:1/3;align-self:center;text-align:right}
-  table.marcas td.c-acao{grid-column:1/3;text-align:left;padding-top:6px}
+  table.mt tr:first-child{display:none}
+  table.mt tr{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--linha)}
+  table.mt td{border:0;padding:0 2px}
+  table.mt td:nth-child(1){grid-column:1}
+  table.mt td:nth-child(2){grid-column:1;font-weight:600;color:var(--azul-txt)}
+  table.mt td:nth-child(3){grid-column:1;font-size:12px}
+  table.mt td:nth-child(4){grid-column:2;grid-row:1/4;align-self:center;text-align:right}
+  table.mt td:nth-last-child(2){grid-column:1;padding-top:6px}
+  table.mt td:last-child{grid-column:2;align-self:end;text-align:right}
+  .duas > .principal,.duas > .lateral{flex-basis:100%}
 }
 </style>
 </head>
 <body>
 
-<!-- LOGIN -->
 <div id="telaLogin" class="tela-login oculto">
-  <form class="login caixa" id="formLogin">
+  <form class="card login" id="formLogin">
+    <div class="lbl">Sistema da loja</div>
     <h1>Menor Preço Auto Peças</h1>
-    <p>Entre com o seu usuário do sistema.</p>
-    <label for="email">E-mail</label>
-    <input id="email" type="email" autocomplete="username" required>
-    <label for="senha">Senha</label>
-    <input id="senha" type="password" autocomplete="current-password" required>
-    <button class="btn" type="submit">Entrar</button>
-    <div class="msg" id="msgLogin"></div>
+    <label class="lbl" for="email" style="margin-top:10px">E-mail</label>
+    <input class="inp" id="email" type="email" autocomplete="username" required>
+    <label class="lbl" for="senha">Senha</label>
+    <input class="inp" id="senha" type="password" autocomplete="current-password" required>
+    <button class="btn p" type="submit" style="margin-top:10px">Entrar</button>
+    <div class="muted" id="msgLogin" style="min-height:18px"></div>
   </form>
 </div>
 
-<!-- APP -->
 <div id="telaApp" class="oculto">
-  <header class="topo">
-    <div class="marca-loja">MENOR PREÇO<small>AUTO PEÇAS</small></div>
-    <nav class="nav">
-      <button class="ativo">Pesquisa</button>
-      <button disabled title="Próxima etapa">Vendas</button>
-      <button disabled title="Próxima etapa">Estoque</button>
-      <button disabled title="Próxima etapa">Notas</button>
+  <div class="topo-cel"><button id="btnMenu" aria-label="Abrir menu">☰ Menu</button><b>Menor Preço Auto Peças</b></div>
+  <div class="app">
+    <nav class="menu" id="menu" aria-label="Menu principal">
+      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b></div>
+      <div id="navItens"></div>
+      <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
-    <div class="usuario">
-      <span class="nome" id="nomeUsuario"></span>
-      <button class="btn-carrinho" id="btnCarrinho" aria-label="Abrir carrinho">Carrinho <b id="qtdCarrinho">0</b></button>
-      <button class="link-branco" id="btnSair">Sair</button>
-    </div>
-  </header>
-
-  <div class="pagina">
-    <main>
-      <section class="caixa busca">
-        <div class="abas" role="tablist">
-          <button class="ativo" data-modo="codigo">Busca por código</button>
-          <button data-modo="veiculo">Busca por veículo</button>
-        </div>
-        <form class="linha-busca" id="formBusca">
-          <label for="q" class="oculto">Pesquisar</label>
-          <input id="q" placeholder="Código de qualquer marca, referência ou nome da peça" autocomplete="off" enterkeyhint="search">
-          <button class="btn" type="submit">Buscar</button>
-        </form>
-        <div class="opcoes">
-          <label><input type="checkbox" id="soAtivos" checked> Somente itens ativos</label>
-          <label><input type="checkbox" id="soVende"> Esconder códigos de referência</label>
-          <button class="btn sec peq oculto" id="btnGoogle" type="button">Mostrar fotos (entrar com Google)</button>
-        </div>
-      </section>
-      <div class="info-res" id="infoRes">Digite um código, por exemplo <b>LB55</b>, ou o nome de um carro na busca por veículo.</div>
-      <div id="resultados"></div>
-      <button class="btn sec mais oculto" id="btnMais">Carregar mais</button>
+    <main class="conteudo">
+      <div class="cab"><h1 id="titulo"></h1><span class="tag w" id="tagAmb">Teste · notas ainda não são emitidas</span></div>
+      <div id="aviso" class="msg oculto"><span id="avisoTxt"></span><button class="btn s" onclick="fecharAviso()">Fechar</button></div>
+      <div id="tela"></div>
     </main>
-
-    <aside class="caixa carrinho" id="carrinho" aria-label="Carrinho">
-      <h3>Itens da venda <button class="btn sec peq" id="btnLimpar">Limpar</button></h3>
-      <div class="lista" id="listaCarrinho"></div>
-      <div class="total-c"><span>Total</span><span id="totalCarrinho">R$ 0,00</span></div>
-      <button class="btn" disabled title="Próxima etapa">Finalizar venda</button>
-      <div class="aviso-c">Fechar a venda e emitir a nota entram na próxima etapa.</div>
-    </aside>
   </div>
 </div>
 
-<div id="toast" class="toast oculto"></div>
+<div id="toast" class="toast oculto" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-/* =================== CONFIGURAÇÃO =================== */
+/* ============================== CONFIG ============================== */
 const SUPABASE_URL = "https://azuqmavikxrtjhyddilw.supabase.co";
-const SUPABASE_KEY = "sb_publishable_eMH2j-7TKxIe2iZzn6_0rA_pO6FR5xC";   // chave pública (as regras do banco protegem os dados)
-const GOOGLE_CLIENT_ID = "444474985654-9027j7r4p5j0dfk8pngmk2jjujtpm7rp.apps.googleusercontent.com"; // mesmo do catálogo (fotos no Drive)
-const POR_PAGINA = 15;
+const SUPABASE_KEY = "sb_publishable_eMH2j-7TKxIe2iZzn6_0rA_pO6FR5xC"; // chave pública: os dados são protegidos pelas regras do banco
+const GOOGLE_CLIENT_ID = "444474985654-9027j7r4p5j0dfk8pngmk2jjujtpm7rp.apps.googleusercontent.com"; // o mesmo do catálogo (fotos no Drive)
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const brl = v => v == null ? "" : Number(v).toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+const brl = v => Number(v || 0).toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
 const norm = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.remove("oculto"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.add("oculto"),2600); }
+const soDig = s => String(s || "").replace(/\D/g, "");
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.remove("oculto"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.add("oculto"),3000); }
+function aviso(m, ok){ $("#avisoTxt").textContent=m; $("#aviso").classList.toggle("ok", !!ok); $("#aviso").classList.remove("oculto"); }
+function fecharAviso(){ $("#aviso").classList.add("oculto"); }
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-let estado = { modo:"codigo", ids:[], pagina:0, termo:"", controlaEstoque:false };
+/* ============================== ESTADO ============================== */
+const S = {
+  tela: "venda", perfil: null, config: {}, email: "",
+  busca: { q: "", lista: [], total: 0 },
+  item: null, aba: "apl", editFiscal: false, qtdMarca: {},
+  venda: carregarVenda(),
+  clientes: { q: "", lista: [], sel: null, novo: false },
+  dist: { lista: [], novo: false },
+};
+function carregarVenda(){
+  try { const v = JSON.parse(localStorage.getItem("venda") || "null"); if (v) return v; } catch(e){}
+  return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "Dinheiro", descModo: "geral", desc: 0, clienteDefinido: false };
+}
+function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
-/* =================== LOGIN =================== */
+const TELAS = [
+  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes"],
+  ["dist","Distribuidores"],["est","Estoque e reposição"],["xml","Entrada por XML",1],["dev","Devoluções e créditos",1],
+  ["gar","Garantias e débitos",1],["etq","Etiquetas",1],["fin","Financeiro",1],["func","Funcionários"]
+];
+const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes",dist:"Distribuidores",
+  est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e créditos",gar:"Garantias e débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários"};
+
+/* ============================== LOGIN ============================== */
 async function iniciar(){
   const { data:{ session } } = await sb.auth.getSession();
-  mostrar(session);
-  sb.auth.onAuthStateChange((_e, s) => mostrar(s));
+  await aoLogar(session);
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT") aoLogar(s); });
 }
-async function mostrar(session){
+async function aoLogar(session){
   $("#telaLogin").classList.toggle("oculto", !!session);
   $("#telaApp").classList.toggle("oculto", !session);
   if (!session) return;
-  $("#nomeUsuario").textContent = session.user.email;
-  const { data } = await sb.from("config").select("controla_estoque").single();
-  estado.controlaEstoque = !!(data && data.controla_estoque);
-  $("#btnGoogle").classList.toggle("oculto", !!fotoToken());
-  renderCarrinho();
-  setTimeout(() => $("#q").focus(), 50);
+  S.email = session.user.email;
+  const [p, c] = await Promise.all([
+    sb.from("perfis").select("*").eq("usuario_id", session.user.id).maybeSingle(),
+    sb.from("config").select("*").single()
+  ]);
+  S.perfil = p.data; S.config = c.data || {};
+  $("#quem").textContent = (S.perfil && S.perfil.nome) || S.email;
+  $("#perfil").textContent = "Perfil: " + (S.perfil ? (S.perfil.papel === "gerente" ? "Gerente" : "Vendedor") : "sem perfil");
+  ir(S.tela);
 }
 $("#formLogin").addEventListener("submit", async e => {
-  e.preventDefault();
-  $("#msgLogin").textContent = "Entrando…"; $("#msgLogin").className = "msg";
-  const { error } = await sb.auth.signInWithPassword({ email:$("#email").value.trim(), password:$("#senha").value });
-  if (error) { $("#msgLogin").textContent = "E-mail ou senha incorretos."; $("#msgLogin").className = "msg erro"; }
+  e.preventDefault(); $("#msgLogin").textContent = "Entrando…";
+  const { error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#senha").value });
+  $("#msgLogin").textContent = error ? "E-mail ou senha incorretos." : "";
 });
 $("#btnSair").onclick = () => sb.auth.signOut();
+$("#btnMenu").onclick = () => $("#menu").classList.toggle("aberto");
+const gerente = () => S.perfil && S.perfil.papel === "gerente";
 
-/* =================== BUSCA =================== */
-document.querySelectorAll(".abas button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".abas button").forEach(x => x.classList.toggle("ativo", x === b));
-  estado.modo = b.dataset.modo;
-  $("#q").placeholder = estado.modo === "codigo"
-    ? "Código de qualquer marca, referência ou nome da peça"
-    : "Carro, motor ou ano. Ex.: PALIO 1.0, ONIX 1.4, HB20";
-  $("#q").focus();
-});
-$("#formBusca").addEventListener("submit", e => { e.preventDefault(); buscar(); });
-$("#soAtivos").onchange = () => estado.termo && buscar();
-$("#soVende").onchange = () => estado.termo && renderPagina(true);
-$("#btnMais").onclick = () => renderPagina(false);
-
-async function buscar(){
-  const termo = $("#q").value.trim();
-  if (!termo) return;
-  estado.termo = termo;
-  $("#resultados").innerHTML = '<div class="carregando">Buscando…</div>';
-  $("#btnMais").classList.add("oculto");
-  const fn = estado.modo === "codigo" ? "buscar_itens" : "buscar_por_veiculo";
-  const { data, error } = await sb.rpc(fn, { p_q: termo, p_limite: 120, p_so_ativos: $("#soAtivos").checked });
-  if (error) { $("#resultados").innerHTML = ""; $("#infoRes").textContent = "Erro na busca: " + error.message; return; }
-  estado.ids = data.map(r => r.item_id);
-  estado.pagina = 0; estado.cache = {};
-  $("#infoRes").innerHTML = estado.ids.length
-    ? `<b>${estado.ids.length}${estado.ids.length >= 120 ? "+" : ""}</b> ${estado.ids.length === 1 ? "item encontrado" : "itens encontrados"} para “${esc(termo)}”`
-    : `Nada encontrado para “${esc(termo)}”.`;
-  renderPagina(true);
+/* ============================== NAVEGAÇÃO ============================== */
+function ir(tela){
+  S.tela = tela; fecharAviso(); $("#menu").classList.remove("aberto");
+  $("#navItens").innerHTML = TELAS.map(([k,l,breve]) =>
+    `<button class="it ${k===tela?"on":""}" onclick="ir('${k}')"><span>${l}</span>${breve?'<span class="breve">breve</span>':""}</button>`).join("");
+  $("#titulo").textContent = TITULOS[tela];
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaClientes, dist:telaDist, est:telaEstoque, func:telaFunc }[tela] || telaEmBreve;
+  f();
+  window.scrollTo(0,0);
 }
 
-async function carregarItens(ids){
-  const { data, error } = await sb.from("itens")
-    .select("id,referencia,titulo,grupo,subgrupo,observacoes,ativo,desativado_em_estoque,controla_estoque," +
-            "item_marcas(id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao)," +
-            "aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)")
-    .in("id", ids);
-  if (error) throw error;
-  const porId = Object.fromEntries(data.map(x => [x.id, x]));
-  return ids.map(id => porId[id]).filter(Boolean);
+/* ============================== PAINEL ============================== */
+async function telaPainel(){
+  $("#tela").innerHTML = `<div class="kpis" id="kpis"><div class="card muted">Carregando…</div></div>
+    <div class="duas" style="margin-top:14px">
+      <div class="card principal"><div style="font-weight:600;margin-bottom:10px">Atalhos</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px"><button class="btn p" onclick="ir('venda')">Nova venda / emitir nota</button>
+        <button class="btn" onclick="ir('clientes');setTimeout(novoCliente,50)">Cadastrar cliente</button><button class="btn" onclick="ir('dist')">Distribuidores</button></div></div>
+      <div class="card lateral"><div style="font-weight:600;margin-bottom:10px">Pendências do cadastro</div><div id="pend" class="muted">Carregando…</div></div>
+    </div>`;
+  const cnt = async (t, f) => { let q = sb.from(t).select("*", { count:"exact", head:true }); if (f) q = f(q); const { count } = await q; return count || 0; };
+  const [itens, marcas, semPreco, semNcm, clientes, comFoto] = await Promise.all([
+    cnt("itens", q => q.eq("ativo", true)), cnt("item_marcas", q => q.eq("vende", true)),
+    cnt("item_marcas", q => q.eq("vende", true).is("preco_venda", null)), cnt("itens", q => q.eq("ativo", true).is("ncm", null)),
+    cnt("clientes"), cnt("item_fotos")
+  ]);
+  $("#kpis").innerHTML = [
+    ["Itens ativos no cadastro", itens.toLocaleString("pt-BR"), "vindos do catálogo"],
+    ["Marcas à venda", marcas.toLocaleString("pt-BR"), "linhas de marca/código"],
+    ["Clientes cadastrados", clientes.toLocaleString("pt-BR"), "para NF-e e crédito"],
+    ["Controle de estoque", S.config.controla_estoque ? "Ligado" : "Desligado", "muda em Estoque e reposição"]
+  ].map(([l,v,s]) => `<div class="card kpi"><div class="lbl">${l}</div><div class="v num">${v}</div><div class="muted">${s}</div></div>`).join("");
+  $("#pend").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--texto)">
+    <div class="linha"><span>Itens sem NCM (obrigatório para emitir nota)</span><span class="tag ${semNcm?"d":"o"}">${semNcm.toLocaleString("pt-BR")}</span></div>
+    <div class="linha"><span>Marcas sem preço de venda</span><span class="tag ${semPreco?"w":"o"}">${semPreco.toLocaleString("pt-BR")}</span></div>
+    <div class="linha"><span>Fotos ligadas aos itens</span><span class="tag">${comFoto.toLocaleString("pt-BR")}</span></div></div>`;
 }
 
-async function renderPagina(reiniciar){
-  if (reiniciar) { estado.pagina = 0; $("#resultados").innerHTML = ""; }
-  const ini = estado.pagina * POR_PAGINA, fatia = estado.ids.slice(ini, ini + POR_PAGINA);
-  if (!fatia.length) { $("#btnMais").classList.add("oculto"); return; }
-  let itens;
-  try { itens = await carregarItens(fatia); }
-  catch (e) { toast("Erro ao carregar: " + e.message); return; }
-  const frag = document.createElement("div");
-  frag.innerHTML = itens.map(cardItem).join("");
-  $("#resultados").append(...frag.children);
-  estado.pagina++;
-  $("#btnMais").classList.toggle("oculto", estado.pagina * POR_PAGINA >= estado.ids.length);
-  carregarFotosVisiveis();
-}
-
-function anos(a){
-  const i = a.ano_ini || "…", f = a.ano_fim || "…";
-  return (a.ano_ini || a.ano_fim) ? `${esc(i)} > ${esc(f)}` : "";
-}
-
-function cardItem(it){
-  const termoN = estado.modo === "codigo" ? norm(estado.termo) : "";
-  const marcas = (it.item_marcas || []).filter(m => m.ativo).sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
-  const vendem = marcas.filter(m => m.vende), refs = marcas.filter(m => !m.vende);
-  const contaEstoque = estado.controlaEstoque && it.controla_estoque;
-  const linhas = vendem.map(m => {
-    const achou = termoN && m.codigo_norm === termoN;
-    const est = contaEstoque ? `${Number(m.estoque_prateleira)} na prateleira${Number(m.estoque_excesso) ? ` · ${Number(m.estoque_excesso)} no excesso` : ""}` : "Estoque não controlado";
-    return `<tr class="${achou ? "achou" : ""}">
-      <td class="c-marca">${esc(m.marca)}</td>
-      <td class="c-cod">${esc(m.codigo || "—")}</td>
-      <td class="c-ean">${esc(m.gtin || "")}</td>
-      <td class="c-preco ${m.preco_venda == null ? "vazio" : ""}">${m.preco_venda == null ? "sem preço" : brl(m.preco_venda)}</td>
-      ${contaEstoque ? `<td class="c-est">${est}</td>` : ""}
-      <td class="c-acao"><input class="qtd" type="number" min="1" value="1" aria-label="Quantidade" id="q_${m.id}"><button class="btn peq" onclick="adicionar('${it.id}','${m.id}')">Adicionar</button></td>
-    </tr>`;
-  }).join("");
-  const refTxt = refs.length && !$("#soVende").checked
-    ? `<div class="referencias"><b>Referências:</b> ${refs.map(m => `${esc(m.marca)} ${esc(m.codigo || "")}`).join(" · ")}</div>` : "";
-  const aplic = (it.aplicacoes || []).sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
-  let ultMont = "";
-  const aplicHtml = aplic.map(a => {
-    const m = a.montadora !== ultMont ? a.montadora : ""; ultMont = a.montadora;
-    return `<tr><td class="mont">${esc(m)}</td><td>${esc(a.modelo)}</td><td>${anos(a)}</td><td>${esc(a.obs || "")}</td></tr>`;
-  }).join("");
-  const fotos = (it.item_fotos || []).sort((a,b) => a.ordem - b.ordem).map(f => f.drive_id);
-  itensCarregados[it.id] = it;
-  return `<article class="caixa item" id="it_${it.id}">
-    <h2>${esc(it.titulo)}</h2>
-    <div class="sub">
-      <span>Ref.: <b>${esc(it.referencia)}</b></span>
-      ${it.grupo ? `<span>${esc(it.grupo)}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}</span>` : ""}
-      ${!it.ativo ? `<span class="tag off">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
-    </div>
-    <div class="item-corpo">
-      <div>
-        <div class="foto${fotos.length ? "" : " vazia"}" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">
-          <div class="sem">${fotos.length ? (fotoToken() ? "Carregando foto…" : "Clique em “Mostrar fotos” para ver") : "Sem foto"}</div>
+/* ============================== VENDA ============================== */
+function telaVenda(){
+  $("#tela").innerHTML = `
+  <div class="duas">
+    <div class="principal">
+      <div class="card" id="boxBusca">
+        <label class="lbl" for="busca">Buscar item (código de qualquer marca, referência, nome ou aplicação)</label>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <input id="busca" class="inp" placeholder="ex.: PSL340, W1323, 3PK670, palio 1.6" autocomplete="off" value="${esc(S.busca.q)}">
+          <select id="modoBusca" class="inp" style="width:auto" aria-label="Tipo de busca"><option value="codigo">Código / nome</option><option value="veiculo">Aplicação (carro)</option></select>
         </div>
-        <div class="ref-lado">${aplic.length} aplicações · ${marcas.length} códigos</div>
+        <div class="muted" id="contaItens" style="margin:8px 0 2px">Digite pelo menos 3 letras ou números.</div>
+        <div id="resultados"></div>
       </div>
-      <div>
-        ${vendem.length ? `<table class="marcas"><thead><tr><th>MARCA</th><th>CÓDIGO</th><th>EAN</th><th>PREÇO</th>${contaEstoque ? "<th>ESTOQUE</th>" : ""}<th></th></tr></thead><tbody>${linhas}</tbody></table>`
-                        : `<div class="vazio-c">Nenhuma marca cadastrada para venda neste item.</div>`}
-        ${refTxt}
+      <div id="boxItem" class="oculto"></div>
+      <div class="card">
+        <div style="font-weight:600;margin-bottom:6px">Itens da venda</div>
+        <div id="linhas"></div>
       </div>
     </div>
-    ${aplic.length ? `<div class="dobra"><button onclick="this.nextElementSibling.classList.toggle('oculto')">Aplicações (${aplic.length})</button>
-      <div class="${aplic.length > 12 ? "oculto" : ""}"><table class="aplic"><thead><tr><th>MONTADORA</th><th>MODELO</th><th>ANOS</th><th>OBS.</th></tr></thead><tbody>${aplicHtml}</tbody></table></div></div>` : ""}
-    ${it.observacoes ? `<div class="dobra"><button onclick="this.nextElementSibling.classList.toggle('oculto')">Observações</button><div class="obs oculto">${esc(it.observacoes)}</div></div>` : ""}
-  </article>`;
+    <div class="lateral" id="lateral"></div>
+  </div>
+  <div id="modalCli"></div>`;
+  const inp = $("#busca"), modo = $("#modoBusca");
+  if (S.busca.modo) modo.value = S.busca.modo;
+  const roda = debounce(() => buscar(inp.value, modo.value), 300);
+  inp.addEventListener("input", roda);
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscar(inp.value, modo.value); } });
+  modo.onchange = () => buscar(inp.value, modo.value);
+  if (S.busca.lista.length) renderResultados();
+  if (S.item) abrirItem(S.item.id, true);
+  renderLinhas(); renderLateral();
+  if (!S.venda.clienteDefinido && !S.venda.itens.length) abrirModalCliente();
+  else setTimeout(() => inp.focus(), 30);
 }
-const itensCarregados = {};
 
-/* =================== FOTOS (Google Drive do catálogo) =================== */
-let tokenClient = null;
-function fotoToken(){
-  try { const t = JSON.parse(sessionStorage.getItem("gtoken") || "null"); return t && t.exp > Date.now() ? t.v : null; } catch(e){ return null; }
+let buscaSeq = 0;
+async function buscar(q, modo){
+  q = q.trim(); S.busca.q = q; S.busca.modo = modo;
+  if ((modo === "codigo" ? norm(q).length : q.length) < 3) { S.busca.lista = []; renderResultados(); return; }
+  const seq = ++buscaSeq;
+  $("#contaItens").textContent = "Buscando…";
+  const fn = modo === "veiculo" ? "buscar_por_veiculo" : "buscar_itens";
+  const { data, error } = await sb.rpc(fn, { p_q: q, p_limite: 60, p_so_ativos: true });
+  if (seq !== buscaSeq) return;
+  if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
+  const ids = data.map(r => r.item_id);
+  let lista = [];
+  if (ids.length) {
+    const r = await sb.from("itens").select("id,titulo,referencia,grupo,subgrupo,controla_estoque,item_marcas(vende,estoque_prateleira,ativo)").in("id", ids);
+    if (seq !== buscaSeq) return;
+    const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
+    lista = ids.map(id => por[id]).filter(Boolean);
+  }
+  S.busca.lista = lista;
+  renderResultados();
 }
+function renderResultados(){
+  const L = S.busca.lista;
+  $("#contaItens").innerHTML = !S.busca.q ? "Digite pelo menos 3 letras ou números." :
+    L.length ? `${L.length}${L.length>=60?"+":""} item(ns) encontrado(s). Clique para ver aplicações e marcas.` : `Nada encontrado para “${esc(S.busca.q)}”.`;
+  const contaEst = !!S.config.controla_estoque;
+  $("#resultados").innerHTML = L.map(it => {
+    const ms = (it.item_marcas || []).filter(m => m.ativo && m.vende);
+    const est = ms.reduce((s, m) => s + Number(m.estoque_prateleira || 0), 0);
+    const estTag = contaEst && it.controla_estoque ? `<span class="tag ${est>0?"o":"d"}">${est} em estoque</span>` : "";
+    return `<button class="res-item" onclick="abrirItem('${it.id}')"><span class="t"><b>${esc(it.titulo)}</b>
+      <span>Ref. ${esc(it.referencia)}${it.subgrupo ? " · " + esc(it.subgrupo) : it.grupo ? " · " + esc(it.grupo) : ""}</span></span>
+      <span class="tag">${ms.length} marcas</span>${estTag}</button>`;
+  }).join("");
+}
+
+async function abrirItem(id, manterAba){
+  const { data, error } = await sb.from("itens").select("*,item_marcas(*),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
+  if (error) { toast("Erro ao abrir o item: " + error.message); return; }
+  data.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999));
+  data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+  data.item_fotos.sort((a,b) => a.ordem - b.ordem);
+  S.item = data; if (!manterAba) { S.aba = "apl"; S.editFiscal = false; }
+  $("#boxBusca").classList.add("oculto"); $("#boxItem").classList.remove("oculto");
+  renderItem(); window.scrollTo(0, 0);
+}
+function fecharItem(){
+  S.item = null; $("#boxItem").classList.add("oculto"); $("#boxBusca").classList.remove("oculto"); $("#busca").focus();
+}
+function anos(a){ return (a.ano_ini || a.ano_fim) ? `${esc(a.ano_ini || "…")} > ${esc(a.ano_fim || "…")}` : ""; }
+function renderItem(){
+  const it = S.item, termo = norm(S.busca.modo === "codigo" ? S.busca.q : "");
+  const vendem = it.item_marcas.filter(m => m.ativo && m.vende), refs = it.item_marcas.filter(m => m.ativo);
+  const contaEst = S.config.controla_estoque && it.controla_estoque;
+  const fotos = it.item_fotos.map(f => f.drive_id);
+  // códigos de outras marcas agrupados
+  const porMarca = {}; refs.forEach(m => { if (m.codigo) (porMarca[m.marca] = porMarca[m.marca] || []).push(m.codigo); });
+  let ult = "";
+  const aplic = it.aplicacoes.map(a => { const m = a.montadora !== ult ? a.montadora : ""; ult = a.montadora;
+    return `<tr><td style="font-weight:600">${esc(m)}</td><td>${esc(a.modelo)}</td><td class="num">${anos(a)}</td><td>${esc(a.obs || "")}</td></tr>`; }).join("");
+  const fiscalOk = it.ncm && it.csosn && it.cfop_estadual;
+  $("#boxItem").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="fecharItem()">← Voltar aos resultados</button>
+      ${gerente() ? `<button class="btn s" onclick="S.editFiscal=!S.editFiscal;renderItem()">${S.editFiscal ? "Fechar edição" : "Dados fiscais e preços"}</button>` : ""}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? (fotoToken() ? "Carregando foto…" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`) : "Sem foto"}</div>
+      <div style="flex:1 1 280px;min-width:0">
+        <div style="font-size:20px;font-weight:700;line-height:1.25">${esc(it.titulo)}</div>
+        <div class="muted" style="margin-top:4px">Ref. ${esc(it.referencia)}${it.grupo ? " · " + esc(it.grupo) : ""}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}${it.endereco ? " · Local: " + esc(it.endereco) : ""}</div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+          ${fiscalOk ? `<span class="tag o">NCM ${esc(it.ncm)} · CSOSN ${esc(it.csosn)} · CFOP ${esc(it.cfop_estadual)}</span>` : `<span class="tag d">Dados fiscais incompletos</span>`}
+          ${!it.ativo ? `<span class="tag d">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
+          ${S.config.controla_estoque && !it.controla_estoque ? `<span class="tag c">Fora da contagem de estoque</span>` : ""}
+        </div>
+      </div>
+    </div>
+    ${S.editFiscal ? formFiscal(it) : ""}
+    <div>
+      <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <button class="aba ${S.aba==="apl"?"on":""}" onclick="S.aba='apl';renderItem()">Tabela de aplicação (${it.aplicacoes.length})</button>
+        <button class="aba ${S.aba==="cod"?"on":""}" onclick="S.aba='cod';renderItem()">Códigos de outras marcas (${Object.keys(porMarca).length})</button>
+        ${it.observacoes ? `<button class="aba ${S.aba==="obs"?"on":""}" onclick="S.aba='obs';renderItem()">Observações</button>` : ""}
+      </div>
+      ${S.aba === "apl" ? `<div class="scr" style="max-height:260px;border:1px solid var(--linha);border-radius:8px"><table><tr><th>Montadora</th><th>Modelo</th><th>Anos</th><th>Obs.</th></tr>${aplic || '<tr><td colspan="4" class="muted">Sem aplicação cadastrada.</td></tr>'}</table></div>` : ""}
+      ${S.aba === "cod" ? `<div class="scr" style="max-height:260px;border:1px solid var(--linha);border-radius:8px"><table><tr><th>Marca</th><th>Códigos</th></tr>${Object.entries(porMarca).map(([m,c]) => `<tr><td style="font-weight:600">${esc(m)}</td><td class="num">${c.map(esc).join(", ")}</td></tr>`).join("")}</table></div>` : ""}
+      ${S.aba === "obs" ? `<div style="white-space:pre-wrap;font-size:14px;background:#F7F9FB;border-radius:8px;padding:12px">${esc(it.observacoes)}</div>` : ""}
+    </div>
+    <div>
+      <div style="font-weight:600;margin-bottom:6px">Marcas disponíveis para este item</div>
+      ${vendem.length ? `<div class="scr"><table class="mt"><tr><th>Marca</th><th>Código</th><th>EAN</th><th>Preço</th>${contaEst ? "<th>Estoque</th>" : ""}<th>Qtd.</th><th></th></tr>
+      ${vendem.map(m => { const q = S.qtdMarca[m.id] || 1, est = Number(m.estoque_prateleira||0);
+        return `<tr class="${termo && m.codigo_norm === termo ? "achou" : ""}">
+        <td style="font-weight:600">${esc(m.marca)}</td><td class="num">${esc(m.codigo || "—")}</td><td class="num muted">${esc(m.gtin || "")}</td>
+        <td class="num" style="font-weight:600">${S.editFiscal ? `<input class="inp peq" type="number" step="0.01" min="0" value="${m.preco_venda ?? ""}" onchange="salvarPreco('${m.id}',this.value)" aria-label="Preço ${esc(m.marca)}">` : (m.preco_venda == null ? '<span class="tag w">sem preço</span>' : brl(m.preco_venda))}</td>
+        ${contaEst ? `<td><span class="tag ${est>0?"o":"d"}">${est}${Number(m.estoque_excesso)>0 ? " + " + Number(m.estoque_excesso) + " exc." : ""}</span></td>` : ""}
+        <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="qtdMarca('${m.id}',-1)">−</button><span class="num">${q}</span><button class="btn s" aria-label="Aumentar" onclick="qtdMarca('${m.id}',1)">+</button></div></td>
+        <td><button class="btn-add" onclick="addItem('${m.id}')">Adicionar</button></td></tr>`; }).join("")}
+      </table></div>` : `<div class="muted">Nenhuma marca à venda neste item. Os códigos acima são só de referência.</div>`}
+    </div>
+  </div>`;
+  if (fotos.length && fotoToken()) mostrarFoto($("#boxItem .foto"));
+}
+function qtdMarca(id, d){ S.qtdMarca[id] = Math.max(1, (S.qtdMarca[id] || 1) + d); renderItem(); }
+
+function formFiscal(it){
+  const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
+  return `<div class="fiscal">
+    <div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas; confirme com o contador)</span></div>
+    <div class="grade2">
+      <label>NCM (8 dígitos)<input class="inp" id="fNcm" inputmode="numeric" maxlength="10" value="${esc(it.ncm || "")}"></label>
+      <label>CEST (só com ST)<input class="inp" id="fCest" inputmode="numeric" maxlength="9" value="${esc(it.cest || "")}"></label>
+      <label>CSOSN<select class="inp" id="fCsosn">${op("","—",it.csosn)}${op("102","102 · sem permissão de crédito",it.csosn)}${op("500","500 · ICMS-ST já recolhido",it.csosn)}${op("101","101",it.csosn)}${op("103","103",it.csosn)}${op("300","300 · imune",it.csosn)}${op("400","400 · não tributada",it.csosn)}${op("900","900 · outros",it.csosn)}</select></label>
+      <label>CFOP dentro de GO<select class="inp" id="fCfop">${op("","—",it.cfop_estadual)}${op("5102","5102 · venda normal",it.cfop_estadual)}${op("5405","5405 · venda com ST",it.cfop_estadual)}</select></label>
+      <label>CFOP fora de GO<select class="inp" id="fCfop6">${op("","—",it.cfop_interestadual)}${op("6102","6102",it.cfop_interestadual)}${op("6403","6403",it.cfop_interestadual)}${op("6404","6404",it.cfop_interestadual)}</select></label>
+      <label>Origem<select class="inp" id="fOrig">${op(0,"0 · Nacional",it.origem)}${op(1,"1 · Importação direta",it.origem)}${op(2,"2 · Estrangeira (mercado interno)",it.origem)}${op(3,"3 · Nacional >40% importado",it.origem)}${op(5,"5 · Nacional ≤40% importado",it.origem)}${op(8,"8 · Nacional >70% importado",it.origem)}</select></label>
+      <label>Unidade<input class="inp" id="fUn" maxlength="6" value="${esc(it.unidade || "UN")}"></label>
+      <label>Estoque mínimo<input class="inp" id="fMin" type="number" min="0" value="${it.estoque_min ?? ""}"></label>
+      <label>Estoque máximo<input class="inp" id="fMax" type="number" min="0" value="${it.estoque_max ?? ""}"></label>
+    </div>
+    <label style="flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--texto)"><input type="checkbox" id="fCtrl" ${it.controla_estoque ? "checked" : ""}> Contar o estoque deste item (desmarque para lâmpadas, fusíveis…)</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados do item</button>
+      <span class="muted">Os preços de cada marca se editam direto na tabela abaixo e salvam sozinhos.</span></div>
+  </div>`;
+}
+async function salvarFiscal(){
+  const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
+  if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
+  if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
+  const num = v => v === "" ? null : Number(v);
+  const up = { ncm: ncm || null, cest: cest || null, csosn: $("#fCsosn").value || null, cfop_estadual: $("#fCfop").value || null,
+    cfop_interestadual: $("#fCfop6").value || null, origem: Number($("#fOrig").value), unidade: ($("#fUn").value || "UN").toUpperCase(),
+    estoque_min: num($("#fMin").value), estoque_max: num($("#fMax").value), controla_estoque: $("#fCtrl").checked, atualizado_em: new Date().toISOString() };
+  const { error } = await sb.from("itens").update(up).eq("id", S.item.id);
+  if (error) return toast("Não salvou: " + error.message);
+  Object.assign(S.item, up); toast("Dados do item salvos."); renderItem();
+}
+async function salvarPreco(id, v){
+  const preco = v === "" ? null : Math.round(Number(v) * 100) / 100;
+  const { error } = await sb.from("item_marcas").update({ preco_venda: preco, atualizado_em: new Date().toISOString() }).eq("id", id);
+  if (error) return toast("Não salvou o preço: " + error.message);
+  const m = S.item.item_marcas.find(x => x.id === id); if (m) m.preco_venda = preco;
+  toast("Preço salvo.");
+}
+
+function addItem(marcaId){
+  const it = S.item, m = it.item_marcas.find(x => x.id === marcaId), q = S.qtdMarca[marcaId] || 1;
+  const ex = S.venda.itens.find(x => x.marca_id === marcaId);
+  if (ex) ex.qtd += q;
+  else S.venda.itens.push({ marca_id: marcaId, item_id: it.id, titulo: it.titulo, marca: m.marca, codigo: m.codigo, preco: m.preco_venda, qtd: q, desc: 0,
+    fiscalOk: !!(it.ncm && it.csosn && it.cfop_estadual) });
+  S.qtdMarca[marcaId] = 1; salvarVenda(); renderLinhas(); renderLateral(); renderItem();
+  toast(`${m.marca} ${m.codigo || ""} adicionado à venda`);
+}
+function linhaSub(l){ const d = S.venda.descModo === "item" ? (l.desc || 0) : 0; return (l.preco || 0) * l.qtd * (1 - d/100); }
+function renderLinhas(){
+  const V = S.venda, porItem = V.descModo === "item";
+  $("#linhas").innerHTML = !V.itens.length ? `<div class="muted" style="padding:14px 0;font-size:14px">Nenhum item. Busque um item, escolha a marca e a quantidade.</div>` :
+  `<div class="scr"><table><tr><th>Item</th><th>Marca · código</th><th>Qtd.</th><th>Unit.</th>${porItem ? "<th>Desc. %</th>" : ""}<th>Subtotal</th><th></th></tr>
+  ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN ou CFOP no item">fiscal</span>' : ""}</td>
+    <td>${esc(l.marca)} · <span class="num">${esc(l.codigo || "")}</span></td>
+    <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="mudaQtd(${i},-1)">−</button><span class="num">${l.qtd}</span><button class="btn s" aria-label="Aumentar" onclick="mudaQtd(${i},1)">+</button></div></td>
+    <td class="num">${l.preco == null ? '<span class="tag w">sem preço</span>' : brl(l.preco)}</td>
+    ${porItem ? `<td><input class="inp peq" type="number" min="0" max="100" value="${l.desc || 0}" onchange="descItem(${i},this.value)" aria-label="Desconto do item"></td>` : ""}
+    <td class="num" style="font-weight:600">${brl(linhaSub(l))}</td>
+    <td><button class="btn s" onclick="remLinha(${i})">Remover</button></td></tr>`).join("")}</table></div>`;
+}
+function mudaQtd(i, d){ const l = S.venda.itens[i]; l.qtd = Math.max(1, l.qtd + d); salvarVenda(); renderLinhas(); renderLateral(); }
+function descItem(i, v){ S.venda.itens[i].desc = Math.min(100, Math.max(0, Number(v) || 0)); salvarVenda(); renderLinhas(); renderLateral(); }
+function remLinha(i){ S.venda.itens.splice(i, 1); salvarVenda(); renderLinhas(); renderLateral(); }
+
+function totais(){
+  const V = S.venda, bruto = V.itens.reduce((s, l) => s + (l.preco || 0) * l.qtd, 0);
+  const liq = V.descModo === "geral" ? bruto * (1 - (V.desc || 0)/100) : V.itens.reduce((s, l) => s + linhaSub(l), 0);
+  return { bruto, desc: bruto - liq, total: liq };
+}
+function pctDesc(){ const t = totais(); return t.bruto ? (t.desc / t.bruto) * 100 : 0; }
+function renderLateral(){
+  const V = S.venda, t = totais(), lim = S.perfil ? Number(S.perfil.limite_desconto) : 0, alto = pctDesc() > lim + 0.001;
+  const chip = (on, l, fn) => `<button class="chip ${on?"on":""}" onclick="${fn}">${l}</button>`;
+  const semPreco = V.itens.some(l => l.preco == null), semFiscal = V.itens.some(l => !l.fiscalOk);
+  const rot = V.doc === "Pedido sem nota" ? "Salvar pedido" : "Emitir " + V.doc;
+  $("#lateral").innerHTML = `
+  <div class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div style="font-weight:600">Cliente</div>
+    <button class="inp" style="text-align:left;cursor:pointer" onclick="abrirModalCliente()">${esc(V.clienteNome)} <span class="muted" style="float:right">trocar</span></button>
+    <div class="lbl">Documento</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${["NFC-e","NF-e","Pedido sem nota"].map(d => chip(V.doc===d, d, `setVenda('doc','${d}')`)).join("")}</div>
+    ${V.doc === "NF-e" && !V.clienteId ? `<div class="msg" style="padding:8px 10px;font-size:13px">A NF-e precisa de um cliente cadastrado com CPF/CNPJ e endereço.</div>` : ""}
+    <div class="lbl">Pagamento</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${["Dinheiro","Cartão","PIX"].map(d => chip(V.pagto===d, d, `setVenda('pagto','${d}')`)).join("")}</div>
+    <div class="lbl">Desconto</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${chip(V.descModo==="geral","Geral","setVenda('descModo','geral')")}${chip(V.descModo==="item","Por item","setVenda('descModo','item')")}
+      ${V.descModo === "geral" ? `<input class="inp" style="width:90px" type="number" min="0" max="100" value="${V.desc || 0}" onchange="setVenda('desc',Math.min(100,Math.max(0,Number(this.value)||0)))" aria-label="Desconto geral em porcentagem"><span class="muted">%</span>` : ""}</div>
+    <div class="muted" style="font-size:12px">${V.descModo === "geral" ? "O mesmo percentual vale para todos os itens." : "Informe o desconto em cada linha da venda."} Seu limite: ${lim}%.</div>
+    ${alto ? `<div class="msg" style="padding:8px 10px;font-size:13px">Desconto acima do limite do seu perfil: precisa de aprovação do gerente.</div>` : ""}
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:8px">
+    <div class="linha"><span>Subtotal</span><span class="num">${brl(t.bruto)}</span></div>
+    <div class="linha"><span>Desconto</span><span class="num">− ${brl(t.desc)}</span></div>
+    <div class="total"><span style="font-weight:600">Total a pagar</span><b class="num">${brl(t.total)}</b></div>
+    ${semPreco ? `<div class="muted" style="color:#7A4E00">Há item sem preço na venda.</div>` : ""}
+    ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Abra o item e preencha antes de emitir.</div>` : ""}
+    <button class="btn p" style="width:100%;margin-top:6px" onclick="emitir()">${rot}</button>
+    <button class="btn" style="width:100%" onclick="aviso('Orçamentos entram na próxima etapa.')">Salvar como orçamento</button>
+    <button class="btn" style="width:100%" onclick="limparVenda()">Limpar venda</button>
+  </div>`;
+}
+function setVenda(k, v){ S.venda[k] = v; salvarVenda(); renderLateral(); renderLinhas(); }
+function limparVenda(){
+  if (S.venda.itens.length && !confirm("Limpar todos os itens da venda?")) return;
+  S.venda = { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "Dinheiro", descModo: "geral", desc: 0, clienteDefinido: false };
+  salvarVenda(); renderLinhas(); renderLateral(); abrirModalCliente();
+}
+function emitir(){
+  aviso("A emissão de NFC-e/NF-e e o fechamento da venda entram na próxima etapa (primeiro em ambiente de teste da SEFAZ). Por enquanto a venda fica montada aqui, mesmo se você fechar o navegador.");
+}
+
+/* ---------- modal do cliente da venda ---------- */
+function abrirModalCliente(){
+  $("#modalCli").innerHTML = `<div class="modal" role="dialog" aria-label="Cliente da venda"><div class="card">
+    <div style="font-size:18px;font-weight:700">Cliente da venda</div>
+    <label class="lbl" for="mq">CPF, CNPJ ou nome</label>
+    <div style="display:flex;gap:8px"><input id="mq" class="inp" placeholder="Digite para buscar" autocomplete="off"><button class="btn" style="white-space:nowrap" onclick="buscaCliModal('')">Ver lista</button></div>
+    <div id="mLista" style="border:1px solid var(--borda);border-radius:8px;max-height:220px;overflow:auto" class="oculto"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" onclick="formCadModal()">Cadastrar cliente</button></div>
+    <div id="mCad"></div>
+    <button class="btn p" onclick="escolherCliente(null,'Cliente de balcão (sem cadastro)')">Continuar sem cadastro (balcão)</button>
+  </div></div>`;
+  const mq = $("#mq"); mq.focus();
+  mq.addEventListener("input", debounce(() => buscaCliModal(mq.value), 250));
+}
+async function buscaCliModal(q){
+  let r = sb.from("clientes").select("id,nome,cpf_cnpj,tipo").eq("ativo", true).order("nome").limit(30);
+  q = q.trim();
+  if (q) { const d = soDig(q); r = d.length >= 3 ? r.ilike("cpf_cnpj", `%${d}%`) : r.ilike("nome", `%${q}%`); }
+  const { data } = await r;
+  const box = $("#mLista"); box.classList.remove("oculto");
+  box.innerHTML = (data || []).length ? data.map(c => `<button class="cli-op" onclick="escolherCliente('${c.id}', ${esc(JSON.stringify(c.nome))})"><span style="font-weight:600">${esc(c.nome)}</span><span class="muted num">${esc(fmtDoc(c.cpf_cnpj))} · ${esc(c.tipo || "")}</span></button>`).join("")
+    : `<div class="muted" style="padding:12px">Nenhum cliente encontrado.</div>`;
+}
+function escolherCliente(id, nome){
+  Object.assign(S.venda, { clienteId: id, clienteNome: nome, clienteDefinido: true });
+  salvarVenda(); $("#modalCli").innerHTML = ""; renderLateral(); setTimeout(() => $("#busca") && $("#busca").focus(), 30);
+}
+function formCadModal(){
+  $("#mCad").innerHTML = `<div class="form-cad">${camposCliente({})}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="salvarCliente(true)">Salvar e usar na venda</button><button class="btn" onclick="$('#mCad').innerHTML=''">Cancelar</button></div></div>`;
+  $("#cNome").focus();
+}
+
+/* ============================== CLIENTES ============================== */
+function fmtDoc(d){ d = soDig(d); if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"); if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5"); return d || ""; }
+function camposCliente(c){
+  return `<div class="grade2">
+    <input class="inp" id="cNome" aria-label="Nome ou razão social" placeholder="Nome ou razão social *" value="${esc(c.nome || "")}">
+    <input class="inp" id="cDoc" aria-label="CPF ou CNPJ" placeholder="CPF ou CNPJ" inputmode="numeric" value="${esc(fmtDoc(c.cpf_cnpj))}">
+    <input class="inp" id="cTel" aria-label="Telefone" placeholder="Telefone" inputmode="tel" value="${esc(c.telefone || "")}">
+    <select class="inp" id="cTipo" aria-label="Tipo"><option value="balcao">Balcão</option><option value="oficina" ${c.tipo==="oficina"?"selected":""}>Oficina</option><option value="empresa" ${c.tipo==="empresa"?"selected":""}>Empresa</option></select>
+    <input class="inp" id="cIe" aria-label="Inscrição estadual" placeholder="Inscrição estadual (empresa)" value="${esc(c.inscricao_estadual || "")}">
+    <input class="inp" id="cEmail" aria-label="E-mail" placeholder="E-mail (para enviar a nota)" value="${esc(c.email || "")}">
+    <input class="inp" id="cCep" aria-label="CEP" placeholder="CEP" inputmode="numeric" value="${esc(c.cep || "")}">
+    <input class="inp" id="cRua" aria-label="Endereço" placeholder="Rua / avenida" value="${esc(c.logradouro || "")}">
+    <input class="inp" id="cNum" aria-label="Número" placeholder="Número" value="${esc(c.numero || "")}">
+    <input class="inp" id="cBairro" aria-label="Bairro" placeholder="Bairro" value="${esc(c.bairro || "")}">
+    <input class="inp" id="cCidade" aria-label="Cidade" placeholder="Cidade" value="${esc(c.municipio || "")}">
+    <input class="inp" id="cUf" aria-label="UF" placeholder="UF" maxlength="2" value="${esc(c.uf || "")}">
+  </div><div class="muted" style="font-size:12px">Para NFC-e basta o nome (ou nada). Para NF-e: CPF/CNPJ e endereço completo.</div>`;
+}
+async function salvarCliente(usarNaVenda, id){
+  const nome = $("#cNome").value.trim(); if (!nome) return toast("Informe o nome.");
+  const doc = soDig($("#cDoc").value);
+  if (doc && doc.length !== 11 && doc.length !== 14) return toast("CPF tem 11 dígitos e CNPJ tem 14.");
+  const reg = { nome, cpf_cnpj: doc || null, tipo_pessoa: doc.length === 14 ? "J" : "F", telefone: $("#cTel").value.trim() || null, tipo: $("#cTipo").value,
+    inscricao_estadual: $("#cIe").value.trim() || null, indicador_ie: $("#cIe").value.trim() ? 1 : 9, email: $("#cEmail").value.trim() || null,
+    cep: soDig($("#cCep").value) || null, logradouro: $("#cRua").value.trim() || null, numero: $("#cNum").value.trim() || null,
+    bairro: $("#cBairro").value.trim() || null, municipio: $("#cCidade").value.trim() || null, uf: ($("#cUf").value.trim().toUpperCase() || null) };
+  const q = id ? sb.from("clientes").update(reg).eq("id", id).select().single() : sb.from("clientes").insert(reg).select().single();
+  const { data, error } = await q;
+  if (error) return toast(error.code === "23505" ? "Já existe um cliente com esse CPF/CNPJ." : "Não salvou: " + error.message);
+  toast("Cliente salvo.");
+  if (usarNaVenda) escolherCliente(data.id, data.nome);
+  else { S.clientes.sel = data; S.clientes.novo = false; listarClientes(); }
+}
+function telaClientes(){
+  $("#tela").innerHTML = `<div class="duas">
+    <div class="card principal" style="gap:0">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <input class="inp" style="flex:1 1 220px" id="qCli" aria-label="Buscar cliente" placeholder="Buscar por nome, CPF/CNPJ ou telefone" value="${esc(S.clientes.q)}">
+        <button class="btn p" onclick="novoCliente()">Novo cliente</button></div>
+      <div class="scr" id="listaCli"></div>
+    </div>
+    <div class="card lateral" id="detCli"></div></div>`;
+  $("#qCli").addEventListener("input", debounce(e => { S.clientes.q = $("#qCli").value; listarClientes(); }, 250));
+  listarClientes(); renderDetCli();
+}
+async function listarClientes(){
+  let r = sb.from("clientes").select("*").eq("ativo", true).order("nome").limit(100);
+  const q = S.clientes.q.trim();
+  if (q) { const d = soDig(q); r = d.length >= 3 ? r.or(`cpf_cnpj.ilike.%${d}%,telefone.ilike.%${d}%`) : r.ilike("nome", `%${q}%`); }
+  const { data } = await r; S.clientes.lista = data || [];
+  $("#listaCli").innerHTML = S.clientes.lista.length ? `<table><tr><th>Cliente</th><th>Tipo</th><th>Crédito</th></tr>${S.clientes.lista.map(c =>
+    `<tr style="cursor:pointer;${S.clientes.sel && S.clientes.sel.id===c.id ? "background:#EEF4F9" : ""}" onclick="selCli('${c.id}')"><td><div style="font-weight:600">${esc(c.nome)}</div><div class="muted">${esc(fmtDoc(c.cpf_cnpj))}</div></td><td><span class="tag">${esc(c.tipo || "")}</span></td><td class="num">${brl(c.saldo_credito)}</td></tr>`).join("")}</table>`
+    : `<div class="muted" style="padding:10px 0">Nenhum cliente${q ? " encontrado" : " cadastrado ainda"}.</div>`;
+}
+function selCli(id){ S.clientes.sel = S.clientes.lista.find(c => c.id === id); S.clientes.novo = false; listarClientes(); renderDetCli(); }
+function novoCliente(){ S.clientes.sel = null; S.clientes.novo = true; renderDetCli(); $("#cNome") && $("#cNome").focus(); }
+function renderDetCli(){
+  const c = S.clientes.sel, box = $("#detCli"); if (!box) return;
+  if (S.clientes.novo || (c && S.clientes.editando)) {
+    box.innerHTML = `<div style="font-size:18px;font-weight:700">${c ? "Editar cliente" : "Novo cliente"}</div>${camposCliente(c || {})}
+      <div style="display:flex;gap:8px"><button class="btn p" onclick="salvarCliente(false, ${c ? `'${c.id}'` : "null"});S.clientes.editando=false">Salvar</button><button class="btn" onclick="S.clientes.novo=false;S.clientes.editando=false;renderDetCli()">Cancelar</button></div>`;
+    return;
+  }
+  if (!c) { box.innerHTML = `<div class="muted">Selecione um cliente na lista ou cadastre um novo.</div>`; return; }
+  const end = [c.logradouro, c.numero, c.bairro, c.municipio && (c.municipio + (c.uf ? "/" + c.uf : ""))].filter(Boolean).join(", ");
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="font-size:18px;font-weight:700">${esc(c.nome)}</div><button class="btn s" onclick="S.clientes.editando=true;renderDetCli()">Editar</button></div>
+    <div class="grade2">
+      <div><div class="lbl">CPF / CNPJ</div><div class="num">${esc(fmtDoc(c.cpf_cnpj)) || "—"}</div></div>
+      <div><div class="lbl">Inscrição estadual</div><div>${esc(c.inscricao_estadual || "—")}</div></div>
+      <div><div class="lbl">Telefone</div><div>${esc(c.telefone || "—")}</div></div>
+      <div><div class="lbl">Tipo</div><div>${esc(c.tipo || "—")}</div></div>
+    </div>
+    <div><div class="lbl">Endereço</div><div style="font-size:14px">${esc(end) || "—"}</div></div>
+    <div style="background:var(--azul-cl);border-radius:10px;padding:12px 14px"><div class="lbl" style="color:var(--azul-txt)">Crédito disponível</div><div class="num" style="font-size:24px;font-weight:700;color:var(--azul-txt)">${brl(c.saldo_credito)}</div></div>
+    <button class="btn" onclick="escolherCliente('${c.id}', ${esc(JSON.stringify(c.nome))});ir('venda')">Nova venda para este cliente</button>
+    <div class="muted" style="font-size:12px">Histórico de compras e devoluções aparece aqui quando as vendas começarem.</div>`;
+}
+
+/* ============================== DISTRIBUIDORES ============================== */
+async function telaDist(){
+  $("#tela").innerHTML = `<div class="card">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:12px;align-items:center"><div style="font-weight:600">Distribuidores e fornecedores</div><button class="btn p" onclick="S.dist.novo=!S.dist.novo;telaDist()">${S.dist.novo ? "Cancelar" : "Novo distribuidor"}</button></div>
+    ${S.dist.novo ? `<div class="form-cad" style="margin-bottom:12px"><div class="grade2">
+      <input class="inp" id="dNome" placeholder="Nome / razão social *" aria-label="Nome"><input class="inp" id="dCnpj" placeholder="CNPJ" inputmode="numeric" aria-label="CNPJ">
+      <input class="inp" id="dTel" placeholder="Telefone / WhatsApp" aria-label="Telefone"><input class="inp" id="dPrazo" type="number" placeholder="Prazo de pagamento (dias)" aria-label="Prazo"></div>
+      <input class="inp" id="dObs" placeholder="Observações (representante, política de troca e garantia)" aria-label="Observações">
+      <div><button class="btn p" onclick="salvarDist()">Salvar distribuidor</button></div></div>` : ""}
+    <div class="scr" id="listaDist"><div class="muted">Carregando…</div></div>
+    <div class="muted" style="margin-top:10px;font-size:12px">Devoluções em aberto e crédito a receber aparecem aqui quando as devoluções forem ativadas.</div></div>`;
+  const { data } = await sb.from("fornecedores").select("*").eq("ativo", true).order("nome");
+  $("#listaDist").innerHTML = (data || []).length ? `<table><tr><th>Distribuidor</th><th>Telefone</th><th>Prazo</th><th>Observações</th></tr>${data.map(d =>
+    `<tr><td><div style="font-weight:600">${esc(d.nome)}</div><div class="muted num">${esc(fmtDoc(d.cnpj))}</div></td><td>${esc(d.telefone || "")}</td><td>${d.prazo_dias ? d.prazo_dias + " dias" : ""}</td><td class="muted">${esc(d.observacoes || "")}</td></tr>`).join("")}</table>`
+    : `<div class="muted">Nenhum distribuidor cadastrado ainda.</div>`;
+}
+async function salvarDist(){
+  const nome = $("#dNome").value.trim(); if (!nome) return toast("Informe o nome.");
+  const cnpj = soDig($("#dCnpj").value);
+  const { error } = await sb.from("fornecedores").insert({ nome, cnpj: cnpj || null, telefone: $("#dTel").value.trim() || null,
+    prazo_dias: $("#dPrazo").value ? Number($("#dPrazo").value) : null, observacoes: $("#dObs").value.trim() || null });
+  if (error) return toast(error.code === "23505" ? "Já existe um distribuidor com esse CNPJ." : "Não salvou: " + error.message);
+  S.dist.novo = false; toast("Distribuidor salvo."); telaDist();
+}
+
+/* ============================== ESTOQUE ============================== */
+async function telaEstoque(){
+  const on = !!S.config.controla_estoque;
+  $("#tela").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center">
+        <div><div style="font-weight:600">Controle de estoque geral</div><div class="muted">Desligado: o sistema vende sem mexer em saldo. Ligado: cada venda e cada entrada atualizam o estoque dos itens que contam estoque.</div></div>
+        <button class="chip ${on ? "on" : ""}" ${gerente() ? "" : "disabled"} onclick="trocarEstoque()">${on ? "Ligado" : "Desligado"}</button>
+      </div>
+      <div class="muted" style="font-size:12px">Com o controle ligado, cada item pode ficar fora da contagem (lâmpadas, fusíveis…): abra o item na venda → "Dados fiscais e preços" → desmarque "Contar o estoque deste item". Toda movimentação é registrada no histórico mesmo com o controle desligado.</div>
+    </div>
+    <div class="card"><div style="font-weight:600;margin-bottom:4px">Prateleira, faltas, excesso e histórico de compras</div>
+      <div class="muted">Mínimo e máximo por item, marca fixa, lista de faltas e excesso (sobre-estoque) entram junto com a entrada por XML, que é de onde vêm as quantidades e os custos.</div></div>`;
+}
+async function trocarEstoque(){
+  const novo = !S.config.controla_estoque;
+  if (novo && !confirm("Ligar o controle de estoque? A partir de agora as vendas vão baixar o saldo dos itens que contam estoque.")) return;
+  const { error } = await sb.from("config").update({ controla_estoque: novo, atualizado_em: new Date().toISOString() }).eq("id", true);
+  if (error) return toast("Não foi possível alterar: " + error.message);
+  S.config.controla_estoque = novo; toast(novo ? "Controle de estoque ligado." : "Controle de estoque desligado."); telaEstoque();
+}
+
+/* ============================== FUNCIONÁRIOS ============================== */
+async function telaFunc(){
+  const { data } = await sb.from("perfis").select("*").order("nome");
+  $("#tela").innerHTML = `<div class="card">
+    <div style="font-weight:600;margin-bottom:6px">Funcionários e permissões</div>
+    <div class="muted" style="margin-bottom:10px">Para adicionar um funcionário: Supabase → Authentication → Users → Add user. Depois ele aparece aqui para definir função e limite de desconto (tela de edição na próxima etapa).</div>
+    <div class="scr"><table><tr><th>Nome</th><th>Função</th><th>Limite de desconto</th><th>Aprova exceções</th><th>Situação</th></tr>
+    ${(data || []).map(f => `<tr><td style="font-weight:600">${esc(f.nome)}</td><td>${f.papel === "gerente" ? "Gerente" : "Vendedor"}</td><td class="num">${Number(f.limite_desconto)}%</td><td><span class="tag ${f.pode_aprovar?"o":"c"}">${f.pode_aprovar?"Sim":"Não"}</span></td><td><span class="tag ${f.ativo?"o":"d"}">${f.ativo?"Ativo":"Inativo"}</span></td></tr>`).join("")}
+    </table></div></div>`;
+}
+
+/* ============================== EM BREVE ============================== */
+const DESCR = {
+  orc:"Salvar a venda como orçamento e abrir de novo com os preços atualizados.",
+  enc:"Preço do distribuidor + margem, com as faixas de cartão e a impressão do orçamento de encomenda.",
+  xml:"Ler o XML da nota de compra, ligar cada linha ao item pelo código de qualquer marca, registrar custo e quantidade e sugerir o preço de venda pela margem.",
+  dev:"Cliente devolve à loja ou loja devolve ao distribuidor: escolher itens, motivo e destino do valor (crédito, estorno ou troca) e gerar a nota de devolução.",
+  gar:"Peças e baterias enviadas em garantia ao distribuidor, e débitos de peças liberadas sem pagamento.",
+  etq:"Etiquetas com código interno e código de barras para as peças da loja.",
+  fin:"Faturamento, lucro, gastos do mês e relatórios para o contador."
+};
+function telaEmBreve(){
+  $("#tela").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px;max-width:760px">
+    <span class="tag w" style="align-self:flex-start">Próximas etapas</span>
+    <div style="font-size:15px;line-height:1.6">${esc(DESCR[S.tela] || "")}</div>
+    <div class="muted">Esta tela segue o protótipo e será ligada aos dados reais nas próximas etapas. Venda, clientes, distribuidores, dados fiscais e preços já funcionam.</div>
+    <div><button class="btn p" onclick="ir('venda')">Ir para a venda</button></div></div>`;
+}
+
+/* ============================== FOTOS (Drive do catálogo) ============================== */
+let tokenClient = null;
+function fotoToken(){ try { const t = JSON.parse(sessionStorage.getItem("gtoken") || "null"); return t && t.exp > Date.now() ? t.v : null; } catch(e){ return null; } }
 function pedirGoogle(silencioso){
-  if (!window.google || !google.accounts) { toast("Aguarde, carregando o Google…"); return; }
-  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: GOOGLE_CLIENT_ID,
-    scope: "https://www.googleapis.com/auth/drive.file",
+  if (!window.google || !google.accounts) { if (!silencioso) toast("Aguarde, carregando o Google…"); return; }
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: "https://www.googleapis.com/auth/drive.file",
     callback: r => {
       if (r.error) { if (!silencioso) toast("Não foi possível entrar no Google."); return; }
-      sessionStorage.setItem("gtoken", JSON.stringify({ v:r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 }));
+      sessionStorage.setItem("gtoken", JSON.stringify({ v: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 }));
       try { localStorage.setItem("gfotos", "1"); } catch(e){}
-      $("#btnGoogle").classList.add("oculto");
-      document.querySelectorAll(".foto .sem").forEach(s => s.textContent = "Carregando foto…");
-      carregarFotosVisiveis();
-    }
-  });
+      const box = document.querySelector("#boxItem .foto"); if (box) mostrarFoto(box);
+    } });
   tokenClient.requestAccessToken({ prompt: silencioso ? "" : "select_account" });
 }
-$("#btnGoogle").onclick = () => pedirGoogle(false);
-
 const urlFoto = {};
 async function baixarFoto(id){
   if (urlFoto[id]) return urlFoto[id];
   const t = fotoToken(); if (!t) return null;
   try {
-    const cache = await caches.open("fotos-sistema");
-    let r = await cache.match("/foto/" + id);
+    const cache = await caches.open("fotos-sistema"); let r = await cache.match("/foto/" + id);
     if (!r) {
-      r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers:{ Authorization:"Bearer " + t } });
-      if (r.status === 401) { sessionStorage.removeItem("gtoken"); $("#btnGoogle").classList.remove("oculto"); return null; }
+      r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers: { Authorization: "Bearer " + t } });
+      if (r.status === 401) { sessionStorage.removeItem("gtoken"); return null; }
       if (!r.ok) return null;
       await cache.put("/foto/" + id, r.clone());
     }
@@ -413,56 +743,13 @@ async function baixarFoto(id){
 }
 async function mostrarFoto(box){
   const lista = JSON.parse(box.dataset.fotos || "[]"); if (!lista.length) return;
-  const i = Number(box.dataset.i) || 0;
+  const i = Number(box.dataset.i) || 0; box.textContent = "Carregando foto…";
   const u = await baixarFoto(lista[i]);
-  if (!u) { if (!fotoToken()) box.innerHTML = '<div class="sem">Clique em “Mostrar fotos” para ver</div>'; else box.innerHTML = '<div class="sem">Foto indisponível</div>'; return; }
-  box.innerHTML = `<img src="${u}" alt="Foto do item">` + (lista.length > 1
-    ? `<div class="nav-foto"><button aria-label="Foto anterior" onclick="trocarFoto(this,-1)">‹</button><button aria-label="Próxima foto" onclick="trocarFoto(this,1)">›</button></div>` : "");
+  if (!u) { box.innerHTML = fotoToken() ? "Foto indisponível" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`; return; }
+  box.innerHTML = `<img src="${u}" alt="Foto do item">` + (lista.length > 1 ? `<div class="nf"><button aria-label="Foto anterior" onclick="trocaFoto(this,-1)">‹</button><button aria-label="Próxima foto" onclick="trocaFoto(this,1)">›</button></div>` : "");
 }
-function trocarFoto(btn, d){
-  const box = btn.closest(".foto"), n = JSON.parse(box.dataset.fotos).length;
-  box.dataset.i = (Number(box.dataset.i) + d + n) % n; mostrarFoto(box);
-}
-function carregarFotosVisiveis(){
-  if (!fotoToken()) return;
-  document.querySelectorAll(".foto:not([data-ok])").forEach(b => { b.dataset.ok = 1; mostrarFoto(b); });
-}
-// Se já autorizou antes, tenta pegar o acesso às fotos sem perguntar
-window.addEventListener("load", () => setTimeout(() => {
-  try { if (localStorage.getItem("gfotos") && !fotoToken()) pedirGoogle(true); } catch(e){}
-}, 800));
-
-/* =================== CARRINHO =================== */
-let carrinho = [];
-try { carrinho = JSON.parse(localStorage.getItem("carrinho") || "[]"); } catch(e){}
-function salvarCarrinho(){ try { localStorage.setItem("carrinho", JSON.stringify(carrinho)); } catch(e){} renderCarrinho(); }
-function adicionar(itemId, marcaId){
-  const it = itensCarregados[itemId], m = it.item_marcas.find(x => x.id === marcaId);
-  const q = Math.max(1, Number($("#q_" + marcaId).value) || 1);
-  const ex = carrinho.find(c => c.marca_id === marcaId);
-  if (ex) ex.qtd += q;
-  else carrinho.push({ marca_id:marcaId, item_id:itemId, titulo:it.titulo, marca:m.marca, codigo:m.codigo, preco:m.preco_venda, qtd:q });
-  salvarCarrinho();
-  toast(`${m.marca} ${m.codigo || ""} adicionado`);
-}
-function mudarQtd(i, d){ carrinho[i].qtd = Math.max(1, carrinho[i].qtd + d); salvarCarrinho(); }
-function remover(i){ carrinho.splice(i, 1); salvarCarrinho(); }
-$("#btnLimpar").onclick = () => { carrinho = []; salvarCarrinho(); };
-$("#btnCarrinho").onclick = () => $("#carrinho").classList.toggle("aberto");
-function renderCarrinho(){
-  const total = carrinho.reduce((s, c) => s + (c.preco || 0) * c.qtd, 0);
-  $("#qtdCarrinho").textContent = carrinho.reduce((s, c) => s + c.qtd, 0);
-  $("#totalCarrinho").textContent = brl(total);
-  $("#listaCarrinho").innerHTML = carrinho.length ? carrinho.map((c, i) => `
-    <div class="linha-c">
-      <div class="n">${esc(c.marca)} ${esc(c.codigo || "")}</div>
-      <div class="v">${c.preco == null ? "sem preço" : brl(c.preco * c.qtd)}</div>
-      <div class="d">${esc(c.titulo)}</div>
-      <div class="ctl"><button aria-label="Diminuir" onclick="mudarQtd(${i},-1)">−</button> ${c.qtd} un. <button aria-label="Aumentar" onclick="mudarQtd(${i},1)">+</button>
-        ${c.preco != null ? `<span>× ${brl(c.preco)}</span>` : ""}<button class="rm" onclick="remover(${i})">Remover</button></div>
-    </div>`).join("")
-    : '<div class="vazio-c">O carrinho está vazio.<br>Busque uma peça e clique em Adicionar.</div>';
-}
+function trocaFoto(b, d){ const box = b.closest(".foto"), n = JSON.parse(box.dataset.fotos).length; box.dataset.i = (Number(box.dataset.i) + d + n) % n; mostrarFoto(box); }
+window.addEventListener("load", () => setTimeout(() => { try { if (localStorage.getItem("gfotos") && !fotoToken()) pedirGoogle(true); } catch(e){} }, 1000));
 
 iniciar();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {});
