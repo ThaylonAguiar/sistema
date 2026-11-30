@@ -669,13 +669,21 @@ function escolherEan(ean, ms){
 }
 function fecharEscolhaEan(){ $("#modalEan").innerHTML = ""; }
 
+/* ---------- fiscal: regras comuns ---------- */
+const CSOSN_ST = ["201","202","203","500"];
+// completo = NCM, CSOSN, CFOP e, se o CSOSN é de substituição tributária, o CEST
+const fiscalCompleto = it => !!(it && it.ncm && it.csosn && it.cfop_estadual && (!CSOSN_ST.includes(String(it.csosn).trim()) || it.cest));
+function gtinValido(g){ const d = String(g || ""); if (!/^\d+$/.test(d) || ![8,12,13,14].includes(d.length)) return false;
+  let s = 0; for (let i = 1; i < d.length; i++) s += Number(d[d.length - 1 - i]) * (i % 2 ? 3 : 1); return (10 - s % 10) % 10 === Number(d[d.length - 1]); }
+const PISCOFINS_CST = [["49","49 · Outras operações de saída"],["99","99 · Outras operações"],["01","01 · Tributável (alíquota básica)"],["04","04 · Monofásica (alíquota zero na revenda)"],["05","05 · Substituição tributária"],["06","06 · Alíquota zero"],["07","07 · Isenta"],["08","08 · Sem incidência"],["09","09 · Com suspensão"]];
+
 /* ---------- carrinho sempre com o preço e o fiscal atuais ---------- */
 async function atualizarCarrinho(){
   const V = S.venda; if (!V.itens.length) return;
-  const { data } = await sb.from("item_marcas").select("id,preco_venda,itens(ncm,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
+  const { data } = await sb.from("item_marcas").select("id,preco_venda,itens(ncm,cest,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
   let mudou = false;
   (data || []).forEach(m => V.itens.filter(l => l.marca_id === m.id).forEach(l => {
-    const ok = !!(m.itens && m.itens.ncm && m.itens.csosn && m.itens.cfop_estadual);
+    const ok = fiscalCompleto(m.itens);
     if (l.preco !== m.preco_venda || l.fiscalOk !== ok) { l.preco = m.preco_venda; l.fiscalOk = ok; mudou = true; }
   }));
   if (mudou) { salvarVenda(); if ($("#linhas")) { renderLinhas(); renderLateral(); } }
@@ -828,7 +836,7 @@ function renderItem(){
   const aplic = it.aplicacoes.map(a => { const m = a.montadora !== ult ? a.montadora : ""; ult = a.montadora;
     return `<tr><td style="font-weight:600">${esc(m)}</td><td>${esc(a.modelo)}</td><td class="num">${anos(a)}</td><td>${esc(a.obs || "")}</td></tr>`; }).join("");
   const porMarca = {}; refs.forEach(m => { if (m.codigo) (porMarca[m.marca] = porMarca[m.marca] || []).push(m.codigo); });
-  const fiscalOk = it.ncm && it.csosn && it.cfop_estadual;
+  const fiscalOk = fiscalCompleto(it);
   const abas = [["marcas", `Marcas e códigos (${vendaveis.length})`], ["apl", `Aplicações (${it.aplicacoes.length})`], ["ref", `Códigos de referência (${refs.length})`], ["rel", `Itens relacionados (${it.relacionados.length})`]];
   if (it.observacoes) abas.push(["obs", "Observações"]);
   $("#boxItem").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:14px">
@@ -840,7 +848,7 @@ function renderItem(){
         <div style="font-size:20px;font-weight:700;line-height:1.25">${esc(it.titulo)}</div>
         <div class="muted" style="margin-top:4px">Ref. ${esc(it.referencia)}${it.grupo ? " · " + esc(it.grupo) : ""}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}${it.endereco ? " · Local: " + esc(it.endereco) : ""}</div>
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-          ${fiscalOk ? `<span class="tag o">NCM ${esc(it.ncm)} · CSOSN ${esc(it.csosn)} · CFOP ${esc(it.cfop_estadual)}</span>` : `<span class="tag d">Dados fiscais incompletos</span>`}
+          ${fiscalOk ? `<span class="tag o">NCM ${esc(it.ncm)} · CSOSN ${esc(it.csosn)} · CFOP ${esc(it.cfop_estadual)}</span>` : `<span class="tag d">Dados fiscais incompletos${it.ncm && it.csosn && it.cfop_estadual ? " (falta o CEST: o CSOSN é de substituição tributária)" : ""}</span>`}
           ${!it.ativo ? `<span class="tag d">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
         </div>
       </div>
@@ -853,7 +861,7 @@ function renderItem(){
       ${vendaveis.map(m => `<tr class="${m.ativo ? "" : "inativa"}">
         <td><label class="sw"><input type="checkbox" ${m.ativo ? "checked" : ""} ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','ativo',this.checked)" aria-label="Ativar ${esc(m.marca)} ${esc(m.codigo || "")}"><span></span></label></td>
         <td style="font-weight:600">${esc(m.marca)}</td><td class="num">${esc(m.codigo || "—")}</td>
-        <td><input class="inp peq" style="width:150px" inputmode="numeric" maxlength="14" placeholder="EAN" value="${esc(m.gtin || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','gtin',this.value)" aria-label="EAN"></td>
+        <td><input class="inp peq" style="width:150px" inputmode="numeric" maxlength="14" placeholder="EAN" title="Produto sem código de barras (ex.: bateria): deixe vazio, a nota sai como SEM GTIN. Nunca use o código interno aqui." value="${esc(m.gtin || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','gtin',this.value)" aria-label="EAN"></td>
         <td><input class="inp peq" style="width:100px" type="number" step="0.01" min="0" placeholder="VALOR" value="${m.preco_venda ?? ""}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','preco_venda',this.value)" aria-label="Valor"></td>
         ${contaEst ? `<td class="num">${Number(m.estoque_prateleira||0)}${Number(m.estoque_excesso) ? " + " + Number(m.estoque_excesso) + " exc." : ""}</td>` : ""}
         <td><input class="inp peq" style="width:100%;min-width:180px" placeholder="OBSERVAÇÃO" value="${esc(m.observacao || "")}" ${ger ? "" : "disabled"} onchange="salvarMarca('${m.id}','observacao',this.value)" aria-label="Observação"></td></tr>`).join("")}
@@ -868,7 +876,9 @@ function renderItem(){
 async function salvarMarca(id, campo, v){
   let val = v;
   if (campo === "preco_venda") val = v === "" ? null : Math.round(Number(v) * 100) / 100;
-  if (campo === "gtin") { val = soDig(v) || null; if (val && ![8,12,13,14].includes(val.length)) { toast("EAN deve ter 8, 12, 13 ou 14 dígitos."); return; } }
+  if (campo === "gtin") { val = soDig(v) || null;
+    if (val && ![8,12,13,14].includes(val.length)) { toast("EAN deve ter 8, 12, 13 ou 14 dígitos."); return; }
+    if (val && !gtinValido(val)) { toast("Esse EAN não confere (o último dígito não bate). Confira o código de barras: a nota seria recusada."); return; } }
   if (campo === "observacao") val = v.trim() || null;
   const { error } = await sb.from("item_marcas").update({ [campo]: val, atualizado_em: new Date().toISOString() }).eq("id", id);
   if (error) return toast("Não salvou: " + error.message);
@@ -894,10 +904,13 @@ function formFiscal(it){
       <label>CFOP fora de GO<select class="inp" id="fCfop6">${op("","—",it.cfop_interestadual)}${op("6102","6102",it.cfop_interestadual)}${op("6403","6403",it.cfop_interestadual)}${op("6404","6404",it.cfop_interestadual)}</select></label>
       <label>Origem<select class="inp" id="fOrig">${op(0,"0 · Nacional",it.origem)}${op(1,"1 · Importação direta",it.origem)}${op(2,"2 · Estrangeira (mercado interno)",it.origem)}${op(3,"3 · Nacional >40% importado",it.origem)}${op(5,"5 · Nacional ≤40% importado",it.origem)}${op(8,"8 · Nacional >70% importado",it.origem)}</select></label>
       <label>Unidade<input class="inp" id="fUn" maxlength="6" value="${esc(it.unidade || "UN")}"></label>
+      <label>CST IBS/CBS<input class="inp" id="fCst" inputmode="numeric" maxlength="3" value="${esc(it.cst_ibscbs || "")}" placeholder="${S.config.cst_ibscbs ? "padrão da loja: " + S.config.cst_ibscbs : "3 dígitos"}"></label>
+      <label>cClassTrib<input class="inp" id="fCcl" inputmode="numeric" maxlength="6" value="${esc(it.cclasstrib || "")}" placeholder="${S.config.cclasstrib ? "padrão da loja: " + S.config.cclasstrib : "6 dígitos"}"></label>
       <label class="${S.config.controla_estoque ? "" : "oculto"}">Estoque mínimo<input class="inp" id="fMin" type="number" min="0" value="${it.estoque_min ?? ""}"></label>
       <label class="${S.config.controla_estoque ? "" : "oculto"}">Estoque máximo<input class="inp" id="fMax" type="number" min="0" value="${it.estoque_max ?? ""}"></label>
     </div>
     <label style="flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--texto)" class="${S.config.controla_estoque ? "" : "oculto"}"><input type="checkbox" id="fCtrl" ${it.controla_estoque ? "checked" : ""}> Contar o estoque deste item (desmarque para lâmpadas, fusíveis…)</label>
+    <div class="muted" style="font-size:12px">CST IBS/CBS e cClassTrib: obrigatórios no Simples a partir de 04/01/2027. Em branco, vale o padrão da loja (Extras › Fiscal).</div>
     <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados próprios deste item</button>
       <span class="muted">Valores, EAN e observações de cada marca ficam na aba "Marcas e códigos".</span></div>
@@ -912,15 +925,20 @@ async function salvarFiscal(){
   const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
   if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
   if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
+  const cst = soDig($("#fCst").value), ccl = soDig($("#fCcl").value);
+  if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
+  if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
+  if (CSOSN_ST.includes($("#fCsosn").value) && !cest) return toast("Com CSOSN de substituição tributária o CEST é obrigatório.");
   const num = v => v === "" ? null : Number(v);
   const up = { ncm: ncm || null, cest: cest || null, csosn: $("#fCsosn").value || null, cfop_estadual: $("#fCfop").value || null,
     cfop_interestadual: $("#fCfop6").value || null, origem: Number($("#fOrig").value), unidade: ($("#fUn").value || "UN").toUpperCase(),
+    cst_ibscbs: cst || null, cclasstrib: ccl || null,
     estoque_min: num($("#fMin").value), estoque_max: num($("#fMax").value), controla_estoque: $("#fCtrl").checked, fiscal_proprio: true, atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("itens").update(up).eq("id", S.item.id);
   if (error) return toast("Não salvou: " + error.message);
   Object.assign(S.item, up); toast("Dados do item salvos."); renderItem();
   const c = itensCache[S.item.id]; if (c) Object.assign(c, up);
-  const ok = !!(up.ncm && up.csosn && up.cfop_estadual);
+  const ok = fiscalCompleto(up);
   if (S.venda.itens.some(l => l.item_id === S.item.id)) { S.venda.itens.filter(l => l.item_id === S.item.id).forEach(l => l.fiscalOk = ok); salvarVenda(); renderLinhas(); renderLateral(); }
 }
 function addItem(itemId, marcaId){
@@ -929,7 +947,7 @@ function addItem(itemId, marcaId){
   const ex = S.venda.itens.find(x => x.marca_id === marcaId);
   if (ex) ex.qtd += q;
   else S.venda.itens.push({ marca_id: marcaId, item_id: it.id, titulo: it.titulo, marca: m.marca, codigo: m.codigo, preco: m.preco_venda, qtd: q, desc: 0,
-    fiscalOk: !!(it.ncm && it.csosn && it.cfop_estadual) });
+    fiscalOk: fiscalCompleto(it) });
   S.qtdMarca[marcaId] = 1; const e = document.getElementById("qm_" + marcaId); if (e) e.textContent = 1;
   salvarVenda(); renderLinhas(); renderLateral();
   toast(`${m.marca} ${m.codigo || ""} adicionado à venda`);
@@ -939,7 +957,7 @@ function renderLinhas(){
   const V = S.venda, porItem = V.descModo === "item";
   $("#linhas").innerHTML = !V.itens.length ? `<div class="muted" style="padding:14px 0;font-size:14px">Nenhum item. Busque um item, escolha a marca e a quantidade.</div>` :
   `<div class="scr"><table><tr><th>Item</th><th>Marca · código</th><th>Qtd.</th><th>Unit.</th>${porItem ? "<th>Desc. %</th>" : ""}<th>Subtotal</th><th></th></tr>
-  ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN ou CFOP no item">fiscal</span>' : ""}</td>
+  ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST no item">fiscal</span>' : ""}</td>
     <td>${esc(l.marca)} · <span class="num">${esc(l.codigo || "")}</span></td>
     <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="mudaQtd(${i},-1)">−</button><span class="num">${l.qtd}</span><button class="btn s" aria-label="Aumentar" onclick="mudaQtd(${i},1)">+</button></div></td>
     <td class="num">${l.preco == null ? '<span class="tag w">sem preço</span>' : brl(l.preco)}</td>
@@ -1301,12 +1319,12 @@ async function excluirOrc(id, n){
 }
 async function abrirOrcNaVenda(id){
   if (S.venda.itens.length && !confirm("A venda atual tem itens. Trocar pelos itens do orçamento?")) return;
-  const { data: o } = await sb.from("orcamentos").select("*,orcamento_itens(*,item_marcas(preco_venda,ativo,itens(ncm,csosn,cfop_estadual,titulo)))").eq("id", id).single();
+  const { data: o } = await sb.from("orcamentos").select("*,orcamento_itens(*,item_marcas(preco_venda,ativo,itens(ncm,cest,csosn,cfop_estadual,titulo)))").eq("id", id).single();
   if (!o) return;
   const itens = [...o.orcamento_itens].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)).map(i => { const m = i.item_marcas || {}, it = m.itens || {};
     return { marca_id: i.marca_id, item_id: i.item_id, titulo: it.titulo || i.descricao, marca: i.marca, codigo: i.codigo, qtd: Number(i.quantidade),
       preco: m.preco_venda != null ? Number(m.preco_venda) : (i.preco_unitario != null ? Number(i.preco_unitario) : null), desc: Number(i.desconto_pct || 0),
-      fiscalOk: !!(it.ncm && it.csosn && it.cfop_estadual) }; });
+      fiscalOk: fiscalCompleto(it) }; });
   S.venda = Object.assign(vendaVazia(), { itens, clienteId: o.cliente_id, clienteNome: o.cliente_nome || "Cliente de balcão (sem cadastro)", clienteDefinido: true,
     descModo: o.desconto_modo, desc: Number(o.desconto_pct || 0), acrescimo: Number(o.acrescimo || 0),
     orcamentoId: o.id, orcamentoNumero: o.numero, orcNome: o.cliente_id ? "" : (o.cliente_nome || ""), orcVeiculo: o.veiculo || "", orcObs: o.observacao || "" });
@@ -1883,16 +1901,34 @@ async function trocarEstoque(novo){
 
 /* ---------- Extras › Dados fiscais por tipo de item ---------- */
 async function extrasFiscal(alvo){
-  const [{ data: gs }, { data: pfs }, { count: nNcm }] = await Promise.all([sb.rpc("grupos_fiscal"), sb.from("perfis_fiscais").select("*"), sb.from("ncm").select("*", { count: "exact", head: true })]);
+  const [{ data: gs }, { data: pfs }, { count: nNcm }, { data: eansRuins }] = await Promise.all([sb.rpc("grupos_fiscal"), sb.from("perfis_fiscais").select("*"), sb.from("ncm").select("*", { count: "exact", head: true }), sb.rpc("gtins_invalidos")]);
+  S.pfGrupos = gs || [];
   S.pf = Object.fromEntries((pfs || []).map(p => [p.grupo + "|" + p.subgrupo, p]));
   const porGrupo = {}; (gs || []).forEach(g => (porGrupo[g.grupo] = porGrupo[g.grupo] || []).push(g));
-  const resumo = p => p ? `<span class="num">${p.ncm ? p.ncm.replace(/(\d{4})(\d{2})(\d{2})/, "$1.$2.$3") : "sem NCM"}</span> · CSOSN ${esc(p.csosn || "—")} · CFOP ${esc(p.cfop_estadual || "—")}${p.cest ? " · CEST " + esc(p.cest) : ""}` : `<span class="muted">sem padrão</span>`;
+  const resumo = p => p ? `<span class="num">${p.ncm ? p.ncm.replace(/(\d{4})(\d{2})(\d{2})/, "$1.$2.$3") : "sem NCM"}</span> · CSOSN ${esc(p.csosn || "—")} · CFOP ${esc(p.cfop_estadual || "—")}${p.cest ? " · CEST " + esc(p.cest) : ""}${p.cclasstrib ? " · cClassTrib " + esc(p.cclasstrib) : ""}${CSOSN_ST.includes(String(p.csosn || "").trim()) && !p.cest ? ' <span class="tag d">falta CEST</span>' : ""}` : `<span class="muted">sem padrão</span>`;
   const linha = (grupo, sub, itens, semNcm, prop, rot) => { const k = grupo + "|" + sub, p = S.pf[k], ab = S.pfAberto === k;
     return `<tr class="${ab ? "pf-aberto" : ""}"><td>${rot}</td><td class="num">${itens}</td><td>${semNcm ? `<span class="tag d">${semNcm}</span>` : '<span class="tag o">0</span>'}</td><td>${resumo(p)}</td>
       <td style="text-align:right"><button class="btn s" onclick="S.pfAberto=${ab ? "null" : `'${k.replace(/'/g, "\\'")}'`};extrasFiscal()">${ab ? "Fechar" : p ? "Editar" : "Definir"}</button></td></tr>
       ${ab ? `<tr><td colspan="5">${formPerfil(grupo, sub, p, itens - prop)}</td></tr>` : ""}`; };
-  (alvo || $("#extrasCont")).innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <div style="font-weight:700;font-size:17px">Dados fiscais por tipo de item</div>
+  const c = S.config, opc = (lista, cur) => `<option value="">— a definir com o contador —</option>` + lista.map(([v, l]) => `<option value="${v}" ${String(cur || "").trim() === v ? "selected" : ""}>${l}</option>`).join("");
+  (alvo || $("#extrasCont")).innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+    <div style="font-weight:700;font-size:17px">Padrões da loja (valem para todos os itens)</div>
+    <div class="muted">PIS e COFINS no Simples costumam ser iguais para tudo. O CST do IBS/CBS e o cClassTrib entram em 04/01/2027; o que você colocar aqui vale para todo item ou tipo que não tiver um valor próprio. Confirme os códigos com o seu contador.</div>
+    <div class="grade2">
+      <label class="lbl">CST do PIS<select class="inp" id="lPis">${opc(PISCOFINS_CST, c.pis_cst)}</select></label>
+      <label class="lbl">CST da COFINS<select class="inp" id="lCof">${opc(PISCOFINS_CST, c.cofins_cst)}</select></label>
+      <label class="lbl">CST IBS/CBS<input class="inp" id="lCst" inputmode="numeric" maxlength="3" value="${esc(c.cst_ibscbs || "")}" placeholder="3 dígitos"></label>
+      <label class="lbl">cClassTrib<input class="inp" id="lCcl" inputmode="numeric" maxlength="6" value="${esc(c.cclasstrib || "")}" placeholder="6 dígitos"></label></div>
+    <div><button class="btn p" onclick="salvarPadraoLoja()">Salvar padrões da loja</button></div></div>
+  ${(eansRuins || []).length ? `<div class="card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+    <div style="font-weight:700;font-size:17px">EAN que não confere <span class="tag d">${eansRuins.length}</span></div>
+    <div class="muted">O último dígito destes códigos não bate: a SEFAZ recusaria a nota. Abra o item, corrija o EAN na aba "Marcas e códigos" ou apague (sem EAN a nota sai como "SEM GTIN").</div>
+    <div class="scr"><table><tr><th>ID</th><th>Item</th><th>Marca · código</th><th>EAN cadastrado</th><th></th></tr>
+    ${eansRuins.map(r => `<tr><td class="num">${esc(r.catalogo_id)}</td><td>${esc(r.titulo)}</td><td>${esc(r.marca)} · ${esc(r.codigo || "")}</td><td class="num">${esc(r.gtin)}</td>
+      <td><button class="btn s" onclick="abrirItemDeOutraTela('${r.item_id}')">Abrir item</button></td></tr>`).join("")}</table></div></div>` : ""}
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div style="font-weight:700;font-size:17px">Dados fiscais por tipo de item</div>
+      <button class="btn" onclick="exportarFiscalContador()">⬇ Planilha para o contador</button></div>
     <div class="muted">Defina NCM, CEST, CSOSN, CFOP, origem e unidade uma vez por subgrupo (ou para o grupo inteiro) e o sistema aplica em todos os itens daquele tipo. Itens que você editou à mão ficam com os dados próprios. Confirme os códigos com o seu contador.</div>
     ${nNcm ? `<div class="muted">Tabela oficial de NCM carregada: ${nNcm.toLocaleString("pt-BR")} códigos (o campo NCM sugere enquanto você digita).</div>`
       : `<div class="msg" style="font-size:13px">A tabela oficial de NCM ainda não foi carregada, então o campo não sugere códigos. Baixe o arquivo JSON da Tabela NCM no Portal Único Siscomex (Classif) e me envie, que eu preparo a importação.</div>`}
@@ -1916,6 +1952,8 @@ function formPerfil(grupo, sub, p, alcance){
       <label>CFOP fora de GO<select class="inp" id="pCfop6">${op("","—",p.cfop_interestadual)}${op("6102","6102",p.cfop_interestadual)}${op("6403","6403",p.cfop_interestadual)}${op("6404","6404",p.cfop_interestadual)}</select></label>
       <label>Origem<select class="inp" id="pOrig">${op(0,"0 · Nacional",p.origem ?? 0)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
       <label>Unidade<input class="inp" id="pUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
+      <label>CST IBS/CBS<input class="inp" id="pCst" inputmode="numeric" maxlength="3" value="${esc(p.cst_ibscbs || "")}" placeholder="${S.config.cst_ibscbs ? "padrão da loja: " + S.config.cst_ibscbs : "3 dígitos"}"></label>
+      <label>cClassTrib<input class="inp" id="pCcl" inputmode="numeric" maxlength="6" value="${esc(p.cclasstrib || "")}" placeholder="${S.config.cclasstrib ? "padrão da loja: " + S.config.cclasstrib : "6 dígitos"}"></label>
     </div>
     <div id="ncmDesc" class="muted" style="font-size:12px"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarPerfil(${esc(JSON.stringify(grupo))}, ${esc(JSON.stringify(sub))})">Salvar e aplicar nos itens</button>
@@ -1936,13 +1974,42 @@ async function salvarPerfil(grupo, sub){
   const ncm = soDig($("#pNcm").value), cest = soDig($("#pCest").value);
   if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
   if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
+  const cst = soDig($("#pCst").value), ccl = soDig($("#pCcl").value);
+  if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
+  if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
+  if (CSOSN_ST.includes($("#pCsosn").value) && !cest) return toast("Com CSOSN de substituição tributária o CEST é obrigatório.");
   const reg = { grupo, subgrupo: sub, ncm: ncm || null, cest: cest || null, csosn: $("#pCsosn").value || null, cfop_estadual: $("#pCfop").value || null,
-    cfop_interestadual: $("#pCfop6").value || null, origem: Number($("#pOrig").value), unidade: ($("#pUn").value || "UN").toUpperCase(), atualizado_em: new Date().toISOString() };
+    cfop_interestadual: $("#pCfop6").value || null, origem: Number($("#pOrig").value), unidade: ($("#pUn").value || "UN").toUpperCase(),
+    cst_ibscbs: cst || null, cclasstrib: ccl || null, atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("perfis_fiscais").upsert(reg, { onConflict: "grupo,subgrupo" });
   if (error) return toast("Não salvou: " + error.message);
   const { data: n, error: e2 } = await sb.rpc("aplicar_perfis_fiscais");
   if (e2) return toast("Salvo, mas não aplicou: " + e2.message);
   toast(`Padrão salvo · ${n} item(ns) atualizado(s).`); S.pfAberto = null; extrasFiscal();
+}
+
+async function salvarPadraoLoja(){
+  const cst = soDig($("#lCst").value), ccl = soDig($("#lCcl").value);
+  if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
+  if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
+  const up = { pis_cst: $("#lPis").value || null, cofins_cst: $("#lCof").value || null, cst_ibscbs: cst || null, cclasstrib: ccl || null, atualizado_em: new Date().toISOString() };
+  const { error } = await sb.from("config").update(up).eq("id", true);
+  if (error) return toast("Não salvou: " + error.message);
+  Object.assign(S.config, up); toast("Padrões da loja salvos.");
+}
+function abrirItemDeOutraTela(id){ ir("venda"); setTimeout(() => abrirItem(id), 120); }
+function exportarFiscalContador(){
+  const c = S.config, cel = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const linhas = [["Grupo","Subgrupo","Qtd. itens","NCM","CEST","CSOSN","CFOP dentro de GO","CFOP fora de GO","Origem","Unidade","CST IBS/CBS","cClassTrib"]];
+  const add = (g, sub, n) => { const p = S.pf[g + "|" + sub] || {}; linhas.push([g, sub || "(grupo inteiro)", n, p.ncm, p.cest, p.csosn, p.cfop_estadual, p.cfop_interestadual, p.origem, p.unidade, p.cst_ibscbs, p.cclasstrib]); };
+  const porGrupo = {}; S.pfGrupos.forEach(x => (porGrupo[x.grupo] = porGrupo[x.grupo] || []).push(x));
+  Object.entries(porGrupo).forEach(([g, subs]) => { add(g, "", subs.reduce((s, x) => s + Number(x.itens), 0)); subs.filter(x => x.subgrupo).forEach(x => add(g, x.subgrupo, x.itens)); });
+  linhas.push([]); linhas.push(["Padrões da loja", "", "", "", "", "", "", "", "", "", c.cst_ibscbs, c.cclasstrib]);
+  linhas.push(["CST PIS", c.pis_cst]); linhas.push(["CST COFINS", c.cofins_cst]);
+  linhas.push(["Empresa do Simples Nacional (CRT 1), Cidade Ocidental - GO. Gerado em " + new Date().toLocaleString("pt-BR")]);
+  const csv = "\ufeff" + linhas.map(l => l.map(cel).join(";")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "dados-fiscais-por-tipo.csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 /* ============================== FUNCIONÁRIOS ============================== */

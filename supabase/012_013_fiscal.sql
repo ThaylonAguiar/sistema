@@ -1,0 +1,6 @@
+-- 012_fiscal_ibscbs_pis_gtin + 013_gtins_invalidos (aplicadas em 30/11/2026)
+-- gtin_valido(text): tamanho 8/12/13/14 + dígito verificador
+-- itens/perfis_fiscais: cst_ibscbs char(3), cclasstrib char(6)
+-- config: pis_cst, cofins_cst, cst_ibscbs, cclasstrib (padrões da loja)
+-- aplicar_perfis_fiscais() agora copia cst_ibscbs e cclasstrib
+-- gtins_invalidos(): lista marcas com EAN cujo dígito não confere (7 no catálogo importado)
