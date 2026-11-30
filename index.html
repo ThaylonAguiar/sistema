@@ -280,7 +280,7 @@ function carregarVenda(){
 function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
 const TELAS = [
-  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes e distribuidores"],
+  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["enc","Encomendas",1],["clientes","Clientes e distribuidores"],
   ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas",1],["func","Funcionários"],["extras","Extras"]
 ];
 const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
@@ -326,7 +326,7 @@ function ir(tela){
   $("#titulo").textContent = TITULOS[tela];
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa }[tela] || telaEmBreve;
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos }[tela] || telaEmBreve;
   f();
   window.scrollTo(0,0);
 }
@@ -966,6 +966,9 @@ function renderLateral(){
   ${cx ? "" : `<div class="card" style="border:2px solid #D97706;background:#FFFBF2;display:flex;flex-direction:column;gap:8px">
     <div style="font-weight:700;color:#B45309">Caixa fechado</div><div class="muted">Só é possível fazer venda ou devolução com o caixa aberto.</div>
     <button class="btn p" onclick="irCaixa()">Abrir o caixa</button></div>`}
+  ${V.orcamentoId ? `<div class="card" style="border:2px solid var(--azul);display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px">
+    <div><b>Orçamento nº ${V.orcamentoNumero}</b><div class="muted" style="font-size:12px">${V.orcVeiculo ? esc(V.orcVeiculo) + " · " : ""}ao finalizar, vira venda</div></div>
+    <button class="btn s" onclick="S.venda.orcamentoId=null;S.venda.orcamentoNumero=null;salvarVenda();renderLateral()">Desvincular</button></div>` : ""}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div style="font-weight:600">Cliente</div>
     <button class="inp" style="text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center" onclick="abrirModalCliente()"><span>${esc(V.clienteNome)}</span><span class="muted">trocar</span></button>
@@ -1000,7 +1003,7 @@ function renderLateral(){
     ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Vai precisar disso para emitir a nota.</div>` : ""}
     <button class="btn p" style="width:100%;margin-top:6px" ${cx ? "" : "disabled"} onclick="finalizarVenda()">Finalizar venda</button>
     <div class="muted" style="font-size:12px;text-align:center">${V.doc === "Pedido sem nota" ? "Grava a venda no caixa, sem nota." : "Grava a venda no caixa. A emissão da " + V.doc + " será ligada na próxima etapa."}</div>
-    <button class="btn" style="width:100%" onclick="aviso('Orçamentos entram na próxima etapa.')">Salvar como orçamento</button>
+    <button class="btn" style="width:100%" onclick="abrirSalvarOrc()">${V.orcamentoId ? `Atualizar orçamento nº ${V.orcamentoNumero}` : "Salvar como orçamento"}</button>
     <button class="btn" style="width:100%" onclick="limparVenda()">Limpar venda</button>
   </div>`;
 }
@@ -1034,7 +1037,7 @@ async function finalizarVenda(){
   const descGeral = Math.round(t.bruto * fator * 100) / 100;
   finalizando = true;
   const { data, error } = await sb.rpc("finalizar_venda", { p: { cliente_id: V.clienteId, cliente_nome: V.clienteNome,
-    documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
+    documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], orcamento_id: V.orcamentoId || null, desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
   finalizando = false;
   if (error) {
     const m = error.message || "";
@@ -1174,6 +1177,150 @@ function formCadModal(){
   $("#mCad").innerHTML = `<div class="form-cad">${camposCliente({})}
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="salvarCliente(true)">Salvar e usar na venda</button><button class="btn" onclick="$('#mCad').innerHTML=''">Cancelar</button></div></div>`;
   $("#cNome").focus();
+}
+
+/* ============================== ORÇAMENTOS ============================== */
+function abrirSalvarOrc(){
+  const V = S.venda;
+  if (!V.itens.length) return toast("Adicione itens antes de salvar o orçamento.");
+  const nome = V.clienteId ? V.clienteNome : (V.orcNome || "");
+  $("#modalEan").innerHTML = `<div class="modal" role="dialog" aria-label="Salvar orçamento"><div class="card">
+    <div style="font-size:18px;font-weight:700">${V.orcamentoId ? `Orçamento nº ${V.orcamentoNumero}` : "Salvar como orçamento"}</div>
+    <div class="muted">Não precisa de cadastro: guarde só um nome, o telefone ou o veículo.</div>
+    <label class="lbl" for="oNome">Cliente</label><input id="oNome" class="inp" value="${esc(nome)}" placeholder="Nome ou telefone (opcional)" ${V.clienteId ? "readonly" : ""}>
+    <label class="lbl" for="oVeic">Veículo</label><input id="oVeic" class="inp" value="${esc(V.orcVeiculo || "")}" placeholder="ex.: Palio 1.0 Fire 2008">
+    <label class="lbl" for="oObs">Observação</label><input id="oObs" class="inp" value="${esc(V.orcObs || "")}" placeholder="ex.: cliente volta amanhã">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${V.orcamentoId ? `<button class="btn p" onclick="salvarOrc(true)">Atualizar orçamento nº ${V.orcamentoNumero}</button><button class="btn" onclick="salvarOrc(false)">Salvar como novo</button>`
+                      : `<button class="btn p" onclick="salvarOrc(false)">Salvar orçamento</button>`}
+      <button class="btn" onclick="fecharEscolhaEan()">Cancelar</button></div></div></div>`;
+  setTimeout(() => $(V.clienteId ? "#oVeic" : "#oNome").focus(), 30);
+}
+async function salvarOrc(atualizar){
+  const V = S.venda, t = totais();
+  const cab = { cliente_id: V.clienteId || null, cliente_nome: V.clienteId ? V.clienteNome : ($("#oNome").value.trim() || null), veiculo: $("#oVeic").value.trim() || null,
+    observacao: $("#oObs").value.trim() || null, desconto_modo: V.descModo, desconto_pct: V.descModo === "geral" ? (V.desc || 0) : 0, acrescimo: t.acr,
+    subtotal: Math.round(t.bruto * 100) / 100, total: t.total, atualizado_em: new Date().toISOString() };
+  let id = atualizar ? V.orcamentoId : null, numero = V.orcamentoNumero;
+  if (id) { const { error } = await sb.from("orcamentos").update(cab).eq("id", id); if (error) return toast("Não salvou: " + error.message);
+    await sb.from("orcamento_itens").delete().eq("orcamento_id", id); }
+  else { const { data, error } = await sb.from("orcamentos").insert(cab).select("id,numero").single(); if (error) return toast("Não salvou: " + error.message); id = data.id; numero = data.numero; }
+  const itens = V.itens.map((l, i) => ({ orcamento_id: id, marca_id: l.marca_id, item_id: l.item_id, descricao: l.titulo, marca: l.marca, codigo: l.codigo,
+    quantidade: l.qtd, preco_unitario: l.preco, desconto_pct: V.descModo === "item" ? (l.desc || 0) : 0, ordem: i }));
+  const { error: e2 } = await sb.from("orcamento_itens").insert(itens);
+  if (e2) return toast("Itens não salvos: " + e2.message);
+  fecharEscolhaEan();
+  S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral();
+  S.orcUltimo = id;
+  $("#avisoTxt").innerHTML = `Orçamento nº ${numero} salvo. <button class="link" onclick="imprimirOrc('${id}','80')">Imprimir (80 mm)</button> · <button class="link" onclick="imprimirOrc('${id}','a4')">Imprimir (A4)</button> · <button class="link" onclick="ir('orc')">Ver orçamentos</button>`;
+  $("#aviso").classList.add("ok"); $("#aviso").classList.remove("oculto");
+}
+const ORC_SEL = "*,orcamento_itens(*,item_marcas(preco_venda,ativo))";
+function calcOrc(o, atual){
+  let bruto = 0, liq = 0;
+  o.orcamento_itens.forEach(i => { const p = atual ? (i.item_marcas && i.item_marcas.preco_venda != null ? Number(i.item_marcas.preco_venda) : Number(i.preco_unitario || 0)) : Number(i.preco_unitario || 0);
+    const b = p * Number(i.quantidade); bruto += b; liq += o.desconto_modo === "item" ? b * (1 - Number(i.desconto_pct || 0) / 100) : b; });
+  if (o.desconto_modo === "geral") liq = bruto * (1 - Number(o.desconto_pct || 0) / 100);
+  return Math.round((liq + Number(o.acrescimo || 0)) * 100) / 100;
+}
+async function telaOrcamentos(){
+  const F = S.orcF = S.orcF || { st: "aberto", q: "", sel: null };
+  const chip = (k, l) => `<button class="chip ${F.st===k?"on":""}" onclick="S.orcF.st='${k}';S.orcF.sel=null;telaOrcamentos()">${l}</button>`;
+  $("#tela").innerHTML = `<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${chip("aberto","Em aberto")}${chip("vendido","Vendidos")}${chip("perdido","Perdidos")}${chip("todos","Todos")}
+      <input class="inp" id="orcQ" style="flex:1 1 220px" placeholder="Buscar por nº, cliente ou veículo" value="${esc(F.q)}" aria-label="Buscar orçamento">
+      <button class="btn p" onclick="ir('venda')">Novo orçamento (na venda)</button></div>
+    <div class="duas" style="margin-top:14px"><div class="card principal" id="orcLista"><div class="muted">Carregando…</div></div>
+      <div class="card lateral" id="orcDet"><div class="muted">Clique num orçamento para ver os itens, imprimir ou abrir na venda.</div></div></div>`;
+  $("#orcQ").addEventListener("input", debounce(() => { S.orcF.q = $("#orcQ").value; listarOrc(); }, 300));
+  listarOrc();
+}
+async function listarOrc(){
+  const F = S.orcF;
+  let q = sb.from("orcamentos").select(ORC_SEL).order("criado_em", { ascending: false }).limit(200);
+  if (F.st !== "todos") q = q.eq("status", F.st);
+  const t = F.q.trim();
+  if (t) q = /^\d+$/.test(t) ? q.eq("numero", Number(t)) : q.or(`cliente_nome.ilike.%${t}%,veiculo.ilike.%${t}%`);
+  const { data, error } = await q;
+  if (error) { $("#orcLista").innerHTML = `<div class="muted">Erro: ${esc(error.message)}</div>`; return; }
+  S.orcLista = data;
+  const st = { aberto: ["Em aberto","w"], vendido: ["Vendido","o"], perdido: ["Perdido","c"] };
+  $("#orcLista").innerHTML = data.length ? `<div class="scr" style="max-height:600px"><table><tr><th>Nº</th><th>Data</th><th>Cliente</th><th>Veículo</th><th>Itens</th><th style="text-align:right">Salvo</th><th style="text-align:right">Atual</th><th>Situação</th></tr>
+    ${data.map(o => { const salvo = Number(o.total), atual = calcOrc(o, true), mudou = Math.abs(atual - salvo) > 0.004;
+      return `<tr style="cursor:pointer;${F.sel===o.id?"background:#EEF4F9":""}" onclick="verOrc('${o.id}')"><td class="num">${o.numero}</td><td>${dataHora(o.criado_em)}</td><td>${esc(o.cliente_nome || "—")}</td><td>${esc(o.veiculo || "")}</td>
+        <td class="num">${o.orcamento_itens.length}</td><td class="num" style="text-align:right">${brl(salvo)}</td>
+        <td class="num" style="text-align:right;font-weight:600;${mudou ? (atual > salvo ? "color:#8E2323" : "color:#1B5E34") : ""}">${brl(atual)}</td>
+        <td><span class="tag ${st[o.status][1]}">${st[o.status][0]}</span></td></tr>`; }).join("")}</table></div>`
+    : `<div class="muted">Nenhum orçamento ${F.st === "todos" ? "" : "nessa situação"}. Para criar, monte os itens na tela de venda e clique em “Salvar como orçamento”.</div>`;
+  if (F.sel) verOrc(F.sel);
+}
+function verOrc(id){
+  S.orcF.sel = id;
+  const o = (S.orcLista || []).find(x => x.id === id); if (!o) return;
+  document.querySelectorAll("#orcLista tr").forEach(tr => tr.style.background = tr.getAttribute("onclick")?.includes(id) ? "#EEF4F9" : "");
+  const itens = [...o.orcamento_itens].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+  const salvo = Number(o.total), atual = calcOrc(o, true);
+  $("#orcDet").innerHTML = `<div style="font-size:18px;font-weight:700">Orçamento nº ${o.numero}</div>
+    <div class="muted">${dataHora(o.criado_em)}${o.cliente_nome ? " · " + esc(o.cliente_nome) : ""}${o.veiculo ? " · " + esc(o.veiculo) : ""}</div>
+    ${o.observacao ? `<div class="muted">Obs.: ${esc(o.observacao)}</div>` : ""}
+    <table><tr><th>Item</th><th style="text-align:right">Salvo</th><th style="text-align:right">Hoje</th></tr>
+    ${itens.map(i => { const hoje = i.item_marcas ? i.item_marcas.preco_venda : null, dif = hoje != null && Math.abs(Number(hoje) - Number(i.preco_unitario || 0)) > 0.004;
+      return `<tr><td>${esc(i.descricao)}<div class="muted" style="font-size:12px">${esc(i.marca || "")} ${esc(i.codigo || "")} · ${Number(i.quantidade)} un.${i.item_marcas && !i.item_marcas.ativo ? " · marca inativa" : ""}</div></td>
+        <td class="num" style="text-align:right">${i.preco_unitario == null ? "—" : brl(i.preco_unitario)}</td>
+        <td class="num" style="text-align:right;${dif ? "font-weight:700" : ""}">${hoje == null ? '<span class="tag w">sem preço</span>' : brl(hoje)}</td></tr>`; }).join("")}</table>
+    ${Number(o.desconto_pct) ? `<div class="linha muted"><span>Desconto</span><span>${Number(o.desconto_pct)}%</span></div>` : ""}
+    ${Number(o.acrescimo) ? `<div class="linha muted"><span>Valor adicional</span><span class="num">${brl(o.acrescimo)}</span></div>` : ""}
+    <div class="linha"><span>Total salvo</span><span class="num">${brl(salvo)}</span></div>
+    <div class="total"><span style="font-weight:600">Total hoje</span><b class="num" style="font-size:22px">${brl(atual)}</b></div>
+    ${o.status === "aberto" ? `<button class="btn p" onclick="abrirOrcNaVenda('${o.id}')">Abrir na venda (preços de hoje)</button>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="imprimirOrc('${o.id}','80')">🖨 Imprimir 80 mm</button><button class="btn s" onclick="imprimirOrc('${o.id}','a4')">🖨 Imprimir A4</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${o.status === "aberto" ? `<button class="btn s" onclick="statusOrc('${o.id}','perdido')">Marcar como perdido</button>` : o.status === "perdido" ? `<button class="btn s" onclick="statusOrc('${o.id}','aberto')">Reabrir</button>` : ""}
+      ${o.status !== "vendido" ? `<button class="btn s" style="color:#8E2323" onclick="excluirOrc('${o.id}', ${o.numero})">Excluir</button>` : `<span class="muted">Virou venda.</span>`}</div>`;
+}
+async function statusOrc(id, st){ const { error } = await sb.from("orcamentos").update({ status: st, atualizado_em: new Date().toISOString() }).eq("id", id); if (error) return toast("Erro: " + error.message); toast(st === "perdido" ? "Marcado como perdido." : "Orçamento reaberto."); listarOrc(); }
+async function excluirOrc(id, n){
+  if (!confirm(`Excluir o orçamento nº ${n}? Não dá para desfazer.`)) return;
+  const { error } = await sb.from("orcamentos").delete().eq("id", id); if (error) return toast("Erro: " + error.message);
+  S.orcF.sel = null; toast("Orçamento excluído."); listarOrc(); $("#orcDet").innerHTML = `<div class="muted">Clique num orçamento para ver os itens.</div>`;
+}
+async function abrirOrcNaVenda(id){
+  if (S.venda.itens.length && !confirm("A venda atual tem itens. Trocar pelos itens do orçamento?")) return;
+  const { data: o } = await sb.from("orcamentos").select("*,orcamento_itens(*,item_marcas(preco_venda,ativo,itens(ncm,csosn,cfop_estadual,titulo)))").eq("id", id).single();
+  if (!o) return;
+  const itens = [...o.orcamento_itens].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)).map(i => { const m = i.item_marcas || {}, it = m.itens || {};
+    return { marca_id: i.marca_id, item_id: i.item_id, titulo: it.titulo || i.descricao, marca: i.marca, codigo: i.codigo, qtd: Number(i.quantidade),
+      preco: m.preco_venda != null ? Number(m.preco_venda) : (i.preco_unitario != null ? Number(i.preco_unitario) : null), desc: Number(i.desconto_pct || 0),
+      fiscalOk: !!(it.ncm && it.csosn && it.cfop_estadual) }; });
+  S.venda = Object.assign(vendaVazia(), { itens, clienteId: o.cliente_id, clienteNome: o.cliente_nome || "Cliente de balcão (sem cadastro)", clienteDefinido: true,
+    descModo: o.desconto_modo, desc: Number(o.desconto_pct || 0), acrescimo: Number(o.acrescimo || 0),
+    orcamentoId: o.id, orcamentoNumero: o.numero, orcNome: o.cliente_id ? "" : (o.cliente_nome || ""), orcVeiculo: o.veiculo || "", orcObs: o.observacao || "" });
+  salvarVenda(); ir("venda"); toast(`Orçamento nº ${o.numero} carregado com os preços de hoje.`);
+}
+async function imprimirOrc(id, formato){
+  const { data: o } = await sb.from("orcamentos").select(ORC_SEL).eq("id", id).single(); if (!o) return;
+  const c = S.config || {}, itens = [...o.orcamento_itens].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+  const preco = i => i.item_marcas && i.item_marcas.preco_venda != null ? Number(i.item_marcas.preco_venda) : Number(i.preco_unitario || 0);
+  const bruto = itens.reduce((s, i) => s + preco(i) * Number(i.quantidade), 0), total = calcOrc(o, true);
+  const desc = Math.round((bruto + Number(o.acrescimo || 0) - total) * 100) / 100;
+  const cab = `<b>${esc(c.nome_fantasia || "MENOR PREÇO AUTO PEÇAS")}</b>${c.telefone ? "<br>" + esc(c.telefone) : ""}${c.logradouro ? `<br>${esc(c.logradouro)}, ${esc(c.numero || "")} - ${esc(c.bairro || "")} - ${esc(c.municipio || "")}/${esc(c.uf || "")}` : ""}`;
+  const css = formato === "80" ? `@page{size:80mm auto;margin:3mm}body{font:12px/1.35 'Courier New',monospace;width:74mm;margin:0}.c{text-align:center}.l{display:flex;justify-content:space-between;gap:6px}hr{border:0;border-top:1px dashed #000;margin:6px 0}.it{margin:3px 0}`
+    : `@page{size:A4;margin:15mm}body{font:13px/1.45 Arial,sans-serif;color:#111}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border-bottom:1px solid #ccc;padding:6px 4px;text-align:left}th{font-size:11px;text-transform:uppercase;color:#555}.r{text-align:right}.tot td{border:0;padding:3px 4px}.cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:10px}`;
+  const corpo = formato === "80"
+    ? `<div class="c">${cab}</div><hr><div class="c"><b>ORÇAMENTO Nº ${o.numero}</b></div>${o.cliente_nome ? "Cliente: " + esc(o.cliente_nome) + "<br>" : ""}${o.veiculo ? "Veículo: " + esc(o.veiculo) + "<br>" : ""}<hr>
+       ${itens.map(i => `<div class="it">${esc(i.descricao)}<br>${esc(i.marca || "")} ${esc(i.codigo || "")}<div class="l"><span>${Number(i.quantidade)} x ${brl(preco(i))}</span><span>${brl(preco(i) * Number(i.quantidade))}</span></div></div>`).join("")}
+       <hr><div class="l"><span>Subtotal</span><span>${brl(bruto)}</span></div>${desc > 0 ? `<div class="l"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ""}${Number(o.acrescimo) ? `<div class="l"><span>Valor adicional</span><span>+ ${brl(o.acrescimo)}</span></div>` : ""}
+       <div class="l"><b>TOTAL</b><b>${brl(total)}</b></div><hr>${o.observacao ? "Obs.: " + esc(o.observacao) + "<br>" : ""}Data: ${new Date().toLocaleDateString("pt-BR")}<br>Preços sujeitos a alteração.`
+    : `<div class="cab"><div>${cab}</div><div style="text-align:right"><h1>ORÇAMENTO Nº ${o.numero}</h1>${new Date().toLocaleDateString("pt-BR")}</div></div>
+       <p>${o.cliente_nome ? "<b>Cliente:</b> " + esc(o.cliente_nome) + "<br>" : ""}${o.veiculo ? "<b>Veículo:</b> " + esc(o.veiculo) : ""}</p>
+       <table><tr><th>Qtd.</th><th>Descrição</th><th>Marca / código</th><th class="r">Unitário</th><th class="r">Total</th></tr>
+       ${itens.map(i => `<tr><td>${Number(i.quantidade)}</td><td>${esc(i.descricao)}</td><td>${esc(i.marca || "")} ${esc(i.codigo || "")}</td><td class="r">${brl(preco(i))}</td><td class="r">${brl(preco(i) * Number(i.quantidade))}</td></tr>`).join("")}</table>
+       <table class="tot" style="width:280px;margin-left:auto"><tr><td>Subtotal</td><td class="r">${brl(bruto)}</td></tr>${desc > 0 ? `<tr><td>Desconto</td><td class="r">- ${brl(desc)}</td></tr>` : ""}${Number(o.acrescimo) ? `<tr><td>Valor adicional</td><td class="r">+ ${brl(o.acrescimo)}</td></tr>` : ""}
+       <tr><td><b>TOTAL</b></td><td class="r"><b style="font-size:16px">${brl(total)}</b></td></tr></table>
+       ${o.observacao ? `<p><b>Observações:</b> ${esc(o.observacao)}</p>` : ""}<p style="color:#555;font-size:12px;margin-top:30px">Preços sujeitos a alteração sem aviso prévio. Este orçamento não é documento fiscal.</p>`;
+  const w = window.open("", "_blank", formato === "80" ? "width=420,height=640" : "width=900,height=900"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Orçamento ${o.numero}</title><style>${css}</style></head><body>${corpo}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),300)}<\/script></body></html>`);
+  w.document.close();
 }
 
 /* ============================== CLIENTES ============================== */
