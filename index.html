@@ -220,7 +220,7 @@ mark{background:#C8F7C5;color:#14532D;border-radius:3px;padding:0 2px}
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
     <main class="conteudo">
-      <div class="cab"><h1 id="titulo"></h1><span class="tag w" id="tagAmb">Teste · notas ainda não são emitidas</span></div>
+      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="ir('caixa')">Caixa…</span><span class="tag c" id="tagAmb">Teste · notas ainda não são emitidas</span></span></div>
       <div id="aviso" class="msg oculto"><span id="avisoTxt"></span><button class="btn s" onclick="fecharAviso()">Fechar</button></div>
       <div id="tela"></div>
     </main>
@@ -266,16 +266,16 @@ const S = {
 };
 function carregarVenda(){
   try { const v = JSON.parse(localStorage.getItem("venda") || "null"); if (v) return v; } catch(e){}
-  return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "Dinheiro", descModo: "geral", desc: 0, clienteDefinido: false };
+  return vendaVazia();
 }
 function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
 const TELAS = [
-  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes"],
+  ["painel","Painel"],["venda","Venda e emissão"],["caixa","Caixa"],["orc","Orçamentos",1],["enc","Encomendas",1],["clientes","Clientes"],
   ["dist","Distribuidores"],["est","Estoque e reposição"],["xml","Entrada por XML",1],["dev","Devoluções e créditos",1],
   ["gar","Garantias e débitos",1],["etq","Etiquetas",1],["fin","Financeiro",1],["func","Funcionários"],["extras","Extras"]
 ];
-const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes",dist:"Distribuidores",
+const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes",dist:"Distribuidores",
   est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e créditos",gar:"Garantias e débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários",extras:"Extras"};
 
 /* ============================== LOGIN ============================== */
@@ -294,6 +294,7 @@ async function aoLogar(session){
     sb.from("config").select("*").single()
   ]);
   S.perfil = p.data; S.config = c.data || {}; aplicarPrefs();
+  await carregarCaixa(); atualizarStatusCaixa();
   $("#quem").textContent = (S.perfil && S.perfil.nome) || S.email;
   $("#perfil").textContent = "Perfil: " + (S.perfil ? (S.perfil.papel === "gerente" ? "Gerente" : "Vendedor") : "sem perfil");
   ir(S.tela);
@@ -313,7 +314,7 @@ function ir(tela){
   $("#navItens").innerHTML = TELAS.filter(([k]) => k !== "est" || S.config.controla_estoque).map(([k,l,breve]) =>
     `<button class="it ${k===tela?"on":""}" onclick="ir('${k}')"><span>${l}</span>${breve?'<span class="breve">breve</span>':""}</button>`).join("");
   $("#titulo").textContent = TITULOS[tela];
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaClientes, dist:telaDist, est:telaEstoque, func:telaFunc, extras:telaExtras }[tela] || telaEmBreve;
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaClientes, dist:telaDist, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa }[tela] || telaEmBreve;
   f();
   window.scrollTo(0,0);
 }
@@ -796,51 +797,211 @@ function mudaQtd(i, d){ const l = S.venda.itens[i]; l.qtd = Math.max(1, l.qtd + 
 function descItem(i, v){ S.venda.itens[i].desc = Math.min(100, Math.max(0, Number(v) || 0)); salvarVenda(); renderLinhas(); renderLateral(); }
 function remLinha(i){ S.venda.itens.splice(i, 1); salvarVenda(); renderLinhas(); renderLateral(); }
 
+const FORMAS = [["dinheiro","Dinheiro"],["cartao_debito","Débito"],["cartao_credito","Crédito"],["pix","PIX"]];
+const nomeForma = f => (FORMAS.find(x => x[0] === f) || [f, f])[1];
 function totais(){
   const V = S.venda, bruto = V.itens.reduce((s, l) => s + (l.preco || 0) * l.qtd, 0);
   const liq = V.descModo === "geral" ? bruto * (1 - (V.desc || 0)/100) : V.itens.reduce((s, l) => s + linhaSub(l), 0);
-  return { bruto, desc: bruto - liq, total: liq };
+  const acr = Math.max(0, Number(V.acrescimo) || 0);
+  return { bruto, desc: bruto - liq, acr, total: Math.round((liq + acr) * 100) / 100 };
 }
 function pctDesc(){ const t = totais(); return t.bruto ? (t.desc / t.bruto) * 100 : 0; }
+function pagamentos(){
+  const V = S.venda, t = totais().total;
+  if (!V.dividir) {
+    const f = V.pagto || "dinheiro";
+    const val = f === "dinheiro" && Number(V.recebido) > t ? Number(V.recebido) : t;
+    return [{ forma: f, valor: Math.round(val * 100) / 100 }];
+  }
+  return (V.pagtos || []).filter(p => Number(p.valor) > 0).map(p => ({ forma: p.forma, valor: Math.round(Number(p.valor) * 100) / 100 }));
+}
 function renderLateral(){
   const V = S.venda, t = totais(), lim = S.perfil ? Number(S.perfil.limite_desconto) : 0, alto = pctDesc() > lim + 0.001;
+  if (!["dinheiro","cartao_debito","cartao_credito","pix"].includes(V.pagto)) V.pagto = "dinheiro";
   const chip = (on, l, fn) => `<button class="chip ${on?"on":""}" onclick="${fn}">${l}</button>`;
   const semPreco = V.itens.some(l => l.preco == null), semFiscal = V.itens.some(l => !l.fiscalOk);
-  const rot = V.doc === "Pedido sem nota" ? "Salvar pedido" : "Emitir " + V.doc;
+  const pg = pagamentos(), pago = pg.reduce((s, p) => s + p.valor, 0), falta = Math.round((t.total - pago) * 100) / 100;
+  const troco = Math.max(0, Math.round((pago - t.total) * 100) / 100);
+  const cx = S.caixa;
   $("#lateral").innerHTML = `
+  ${cx ? "" : `<div class="card" style="border:2px solid #D97706;background:#FFFBF2;display:flex;flex-direction:column;gap:8px">
+    <div style="font-weight:700;color:#B45309">Caixa fechado</div><div class="muted">Só é possível fazer venda ou devolução com o caixa aberto.</div>
+    <button class="btn p" onclick="ir('caixa')">Abrir o caixa</button></div>`}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div style="font-weight:600">Cliente</div>
-    <button class="inp" style="text-align:left;cursor:pointer" onclick="abrirModalCliente()">${esc(V.clienteNome)} <span class="muted" style="float:right">trocar</span></button>
+    <button class="inp" style="text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center" onclick="abrirModalCliente()"><span>${esc(V.clienteNome)}</span><span class="muted">trocar</span></button>
     <div class="lbl">Documento</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px">${["NFC-e","NF-e","Pedido sem nota"].map(d => chip(V.doc===d, d, `setVenda('doc','${d}')`)).join("")}</div>
     ${V.doc === "NF-e" && !V.clienteId ? `<div class="msg" style="padding:8px 10px;font-size:13px">A NF-e precisa de um cliente cadastrado com CPF/CNPJ e endereço.</div>` : ""}
-    <div class="lbl">Pagamento</div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px">${["Dinheiro","Cartão","PIX"].map(d => chip(V.pagto===d, d, `setVenda('pagto','${d}')`)).join("")}</div>
     <div class="lbl">Desconto</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${chip(V.descModo==="geral","Geral","setVenda('descModo','geral')")}${chip(V.descModo==="item","Por item","setVenda('descModo','item')")}
       ${V.descModo === "geral" ? `<input class="inp" style="width:90px" type="number" min="0" max="100" value="${V.desc || 0}" onchange="setVenda('desc',Math.min(100,Math.max(0,Number(this.value)||0)))" aria-label="Desconto geral em porcentagem"><span class="muted">%</span>` : ""}</div>
-    <div class="muted" style="font-size:12px">${V.descModo === "geral" ? "O mesmo percentual vale para todos os itens." : "Informe o desconto em cada linha da venda."} Seu limite: ${lim}%.</div>
-    ${alto ? `<div class="msg" style="padding:8px 10px;font-size:13px">Desconto acima do limite do seu perfil: precisa de aprovação do gerente.</div>` : ""}
+    ${alto ? `<div class="msg" style="padding:8px 10px;font-size:13px">Desconto acima do limite do seu perfil (${lim}%): precisa de aprovação do gerente.</div>` : ""}
+    <label class="lbl" for="acr">Valor adicional (juros do parcelamento)</label>
+    <div style="display:flex;gap:8px;align-items:center"><span class="muted">R$</span><input id="acr" class="inp" style="width:120px" type="number" step="0.01" min="0" value="${V.acrescimo || ""}" placeholder="0,00" onchange="setVenda('acrescimo',Math.max(0,Number(this.value)||0))"></div>
+    <div class="lbl">Pagamento</div>
+    ${!V.dividir ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${FORMAS.map(([k,l]) => chip(V.pagto===k, l, `setVenda('pagto','${k}')`)).join("")}</div>
+      ${V.pagto === "dinheiro" ? `<div style="display:flex;gap:8px;align-items:center"><label class="muted" for="receb" style="white-space:nowrap">Valor recebido R$</label><input id="receb" class="inp" style="width:120px" type="number" step="0.01" min="0" value="${V.recebido || ""}" placeholder="${t.total.toFixed(2)}" onchange="setVenda('recebido',Number(this.value)||0)"></div>` : ""}
+      <button class="link" style="align-self:flex-start" onclick="iniciarDivisao()">Dividir pagamento em mais de uma forma</button>`
+    : `<div style="display:flex;flex-direction:column;gap:6px">${(V.pagtos || []).map((p, i) => `<div style="display:flex;gap:6px;align-items:center">
+        <select class="inp" style="flex:1" onchange="mudaPagto(${i},'forma',this.value)" aria-label="Forma">${FORMAS.map(([k,l]) => `<option value="${k}" ${p.forma===k?"selected":""}>${l}</option>`).join("")}</select>
+        <input class="inp" style="width:110px" type="number" step="0.01" min="0" value="${p.valor || ""}" onchange="mudaPagto(${i},'valor',this.value)" aria-label="Valor">
+        <button class="btn s" onclick="remPagto(${i})" aria-label="Remover forma">✕</button></div>`).join("")}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="addPagto()">+ Outra forma</button>${falta > 0 ? `<button class="btn s" onclick="completarPagto()">Completar ${brl(falta)}</button>` : ""}<button class="btn s" onclick="setVenda('dividir',false)">Pagar com uma forma só</button></div></div>`}
   </div>
   <div class="card" style="display:flex;flex-direction:column;gap:8px">
     <div class="linha"><span>Subtotal</span><span class="num">${brl(t.bruto)}</span></div>
     <div class="linha"><span>Desconto</span><span class="num">− ${brl(t.desc)}</span></div>
+    ${t.acr ? `<div class="linha"><span>Valor adicional</span><span class="num">+ ${brl(t.acr)}</span></div>` : ""}
     <div class="total"><span style="font-weight:600">Total a pagar</span><b class="num">${brl(t.total)}</b></div>
-    ${semPreco ? `<div class="muted" style="color:#7A4E00">Há item sem preço na venda.</div>` : ""}
-    ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Abra o item e preencha antes de emitir.</div>` : ""}
-    <button class="btn p" style="width:100%;margin-top:6px" onclick="emitir()">${rot}</button>
+    ${pg.map(p => `<div class="linha muted"><span>${nomeForma(p.forma)}</span><span class="num">${brl(p.valor)}</span></div>`).join("")}
+    ${falta > 0.004 ? `<div class="linha" style="color:#8E2323;font-weight:600"><span>Falta pagar</span><span class="num">${brl(falta)}</span></div>` : ""}
+    ${troco > 0 ? `<div class="linha" style="font-weight:700;font-size:16px"><span>Troco</span><span class="num">${brl(troco)}</span></div>` : ""}
+    ${semPreco ? `<div class="muted" style="color:#7A4E00">Há item sem preço: defina o valor antes de finalizar.</div>` : ""}
+    ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Vai precisar disso para emitir a nota.</div>` : ""}
+    <button class="btn p" style="width:100%;margin-top:6px" ${cx ? "" : "disabled"} onclick="finalizarVenda()">Finalizar venda</button>
+    <div class="muted" style="font-size:12px;text-align:center">${V.doc === "Pedido sem nota" ? "Grava a venda no caixa, sem nota." : "Grava a venda no caixa. A emissão da " + V.doc + " será ligada na próxima etapa."}</div>
     <button class="btn" style="width:100%" onclick="aviso('Orçamentos entram na próxima etapa.')">Salvar como orçamento</button>
     <button class="btn" style="width:100%" onclick="limparVenda()">Limpar venda</button>
   </div>`;
 }
 function setVenda(k, v){ S.venda[k] = v; salvarVenda(); renderLateral(); renderLinhas(); }
+function iniciarDivisao(){ S.venda.dividir = true; S.venda.pagtos = [{ forma: S.venda.pagto || "dinheiro", valor: "" }, { forma: "pix", valor: "" }]; salvarVenda(); renderLateral(); }
+function mudaPagto(i, k, v){ S.venda.pagtos[i][k] = k === "valor" ? (v === "" ? "" : Number(v)) : v; salvarVenda(); renderLateral(); }
+function addPagto(){ (S.venda.pagtos = S.venda.pagtos || []).push({ forma: "pix", valor: "" }); salvarVenda(); renderLateral(); }
+function remPagto(i){ S.venda.pagtos.splice(i, 1); if (!S.venda.pagtos.length) S.venda.dividir = false; salvarVenda(); renderLateral(); }
+function completarPagto(){
+  const t = totais().total, pago = pagamentos().reduce((s, p) => s + p.valor, 0);
+  const vazio = S.venda.pagtos.find(p => !Number(p.valor)) || (S.venda.pagtos.push({ forma: "pix", valor: "" }), S.venda.pagtos[S.venda.pagtos.length - 1]);
+  vazio.valor = Math.round((t - pago) * 100) / 100; salvarVenda(); renderLateral();
+}
+function vendaVazia(){ return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "dinheiro", descModo: "geral", desc: 0, acrescimo: 0, recebido: 0, dividir: false, pagtos: [], clienteDefinido: false }; }
 function limparVenda(){
   if (S.venda.itens.length && !confirm("Limpar todos os itens da venda?")) return;
-  S.venda = { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "Dinheiro", descModo: "geral", desc: 0, clienteDefinido: false };
-  salvarVenda(); renderLinhas(); renderLateral(); abrirModalCliente();
+  S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral(); abrirModalCliente();
 }
-function emitir(){
-  aviso("A emissão de NFC-e/NF-e e o fechamento da venda entram na próxima etapa (primeiro em ambiente de teste da SEFAZ). Por enquanto a venda fica montada aqui, mesmo se você fechar o navegador.");
+let finalizando = false;
+async function finalizarVenda(){
+  if (finalizando) return;
+  const V = S.venda, t = totais(), pg = pagamentos(), pago = pg.reduce((s, p) => s + p.valor, 0);
+  if (!S.caixa) return aviso("O caixa está fechado. Abra o caixa para vender.");
+  if (!V.itens.length) return toast("Adicione pelo menos um item.");
+  if (V.itens.some(l => l.preco == null)) return toast("Há item sem preço. Defina o valor no item antes de finalizar.");
+  if (pctDesc() > Number(S.perfil?.limite_desconto || 0) + 0.001 && !(S.perfil && S.perfil.pode_aprovar)) return toast("Desconto acima do seu limite: chame o gerente.");
+  if (pago + 0.004 < t.total) return toast("O pagamento não cobre o total da venda.");
+  if (V.doc === "NF-e" && !V.clienteId) return toast("A NF-e precisa de um cliente cadastrado.");
+  const fator = V.descModo === "geral" ? (V.desc || 0) / 100 : 0;
+  const itens = V.itens.map(l => ({ marca_id: l.marca_id, qtd: l.qtd, preco: l.preco, desconto: V.descModo === "item" ? Math.round(l.preco * l.qtd * (l.desc || 0)) / 100 : 0 }));
+  const descGeral = Math.round(t.bruto * fator * 100) / 100;
+  finalizando = true;
+  const { data, error } = await sb.rpc("finalizar_venda", { p: { cliente_id: V.clienteId, cliente_nome: V.clienteNome,
+    documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
+  finalizando = false;
+  if (error) {
+    const m = error.message || "";
+    if (m.includes("CAIXA_FECHADO")) { S.caixa = null; renderLateral(); return aviso("O caixa foi fechado. Abra o caixa para vender."); }
+    if (m.includes("PAGAMENTO_INSUFICIENTE")) return toast("O pagamento não cobre o total da venda.");
+    return toast("Não foi possível finalizar: " + m);
+  }
+  const n = data && data[0] ? data[0].numero : "";
+  const troco = Math.max(0, Math.round((pago - t.total) * 100) / 100);
+  S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral();
+  aviso(`Venda nº ${n} finalizada · ${brl(t.total)}${troco ? ` · troco ${brl(troco)}` : ""}.`, true);
+  abrirModalCliente();
+}
+
+/* ============================== CAIXA ============================== */
+async function carregarCaixa(){ const { data } = await sb.from("caixas").select("*").eq("status", "aberto").maybeSingle(); S.caixa = data || null; return S.caixa; }
+const hora = d => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const dataHora = d => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+async function telaCaixa(){
+  await carregarCaixa();
+  const cx = S.caixa;
+  if (!cx) {
+    const { data: hist } = await sb.from("caixas").select("*").eq("status", "fechado").order("aberto_em", { ascending: false }).limit(15);
+    $("#tela").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:520px">
+        <div style="font-size:18px;font-weight:700">Caixa fechado</div>
+        <div class="muted">Abra o caixa para começar a vender. Vendas e devoluções só funcionam com o caixa aberto.</div>
+        <label class="lbl" for="trocoIni">Troco inicial (R$)</label>
+        <input id="trocoIni" class="inp" style="width:160px" type="number" step="0.01" min="0" value="0.00">
+        <button class="btn p" onclick="abrirCaixa()">Abrir caixa</button></div>
+      <div class="card"><div style="font-weight:600;margin-bottom:8px">Caixas anteriores</div>
+        ${(hist || []).length ? `<div class="scr"><table><tr><th>Nº</th><th>Abertura</th><th>Fechamento</th><th>Dinheiro esperado</th><th>Contado</th><th>Diferença</th></tr>
+        ${hist.map(c => { const dif = c.dinheiro_contado == null ? null : Number(c.dinheiro_contado) - Number(c.dinheiro_esperado || 0);
+          return `<tr style="cursor:pointer" onclick="verCaixa('${c.id}')"><td class="num">${c.numero}</td><td>${dataHora(c.aberto_em)}</td><td>${c.fechado_em ? dataHora(c.fechado_em) : ""}</td><td class="num">${brl(c.dinheiro_esperado)}</td><td class="num">${c.dinheiro_contado == null ? "—" : brl(c.dinheiro_contado)}</td>
+          <td>${dif == null ? "" : `<span class="tag ${Math.abs(dif) < 0.01 ? "o" : dif > 0 ? "w" : "d"}">${dif > 0 ? "+" : ""}${brl(dif)}</span>`}</td></tr>`; }).join("")}</table></div>` : `<div class="muted">Nenhum caixa fechado ainda.</div>`}
+        <div id="detCaixa"></div></div>`;
+    return;
+  }
+  await desenharCaixa(cx, true);
+}
+async function desenharCaixa(cx, aberto){
+  const [{ data: r }, { data: movs }, { data: vendas }] = await Promise.all([
+    sb.rpc("resumo_caixa", { p_caixa: cx.id }),
+    sb.from("caixa_movimentos").select("*").eq("caixa_id", cx.id).order("criado_em"),
+    sb.from("vendas").select("id,numero,cliente_nome,documento,total,finalizada_em,status,venda_pagamentos(forma,valor,troco)").eq("caixa_id", cx.id).order("numero", { ascending: false })
+  ]);
+  const f = r.formas || {}, din = Number(f.dinheiro || 0);
+  const esperado = Number(r.troco_inicial) + din - Number(r.saidas) + Number(r.entradas);
+  const html = `
+    <div class="kpis">
+      <div class="card kpi"><div class="lbl">Caixa nº ${cx.numero}</div><div class="v" style="font-size:22px">${aberto ? "Aberto" : "Fechado"}</div><div class="muted">desde ${dataHora(cx.aberto_em)}${cx.fechado_em ? " · fechado " + dataHora(cx.fechado_em) : ""}</div></div>
+      <div class="card kpi"><div class="lbl">Vendas</div><div class="v num">${brl(r.total)}</div><div class="muted">${r.vendas} venda(s)${Number(r.acrescimos) ? ` · adicionais ${brl(r.acrescimos)}` : ""}${Number(r.descontos) ? ` · descontos ${brl(r.descontos)}` : ""}</div></div>
+      <div class="card kpi"><div class="lbl">Dinheiro na gaveta (esperado)</div><div class="v num">${brl(esperado)}</div><div class="muted">troco inicial ${brl(r.troco_inicial)} + dinheiro ${brl(din)} − saídas ${brl(r.saidas)}${Number(r.entradas) ? " + entradas " + brl(r.entradas) : ""}</div></div>
+    </div>
+    <div class="duas">
+      <div class="principal">
+        <div class="card"><div style="font-weight:600;margin-bottom:8px">Por forma de pagamento</div>
+          <table>${FORMAS.map(([k,l]) => `<tr><td>${l}</td><td class="num" style="text-align:right;font-weight:600">${brl(f[k] || 0)}</td></tr>`).join("")}</table></div>
+        <div class="card"><div style="font-weight:600;margin-bottom:8px">Vendas deste caixa</div>
+          ${(vendas || []).length ? `<div class="scr" style="max-height:420px"><table><tr><th>Nº</th><th>Hora</th><th>Cliente</th><th>Doc.</th><th>Pagamento</th><th style="text-align:right">Total</th></tr>
+          ${vendas.map(v => `<tr><td class="num">${v.numero}</td><td>${v.finalizada_em ? hora(v.finalizada_em) : ""}</td><td>${esc(v.cliente_nome || "")}</td><td><span class="tag c">${{nfce:"NFC-e",nfe:"NF-e",sem_nota:"Sem nota"}[v.documento]}</span></td>
+            <td class="muted">${v.venda_pagamentos.map(p => nomeForma(p.forma)).join(" + ")}</td><td class="num" style="text-align:right;font-weight:600">${brl(v.total)}</td></tr>`).join("")}</table></div>` : `<div class="muted">Nenhuma venda ainda.</div>`}</div>
+      </div>
+      <div class="lateral">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="font-weight:600">Saídas e entradas de dinheiro</div>
+          ${aberto ? `<div class="grade2"><input id="movValor" class="inp" type="number" step="0.01" min="0" placeholder="Valor (R$)" aria-label="Valor"><input id="movMotivo" class="inp" placeholder="Motivo (ex.: marmita, fornecedor)" aria-label="Motivo"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="movCaixa('saida')">Registrar saída</button><button class="btn" onclick="movCaixa('entrada')">Registrar entrada (reforço)</button></div>` : ""}
+          ${(movs || []).length ? `<table>${movs.map(m => `<tr><td>${hora(m.criado_em)}</td><td>${esc(m.motivo)}</td><td class="num" style="text-align:right;color:${m.tipo === "saida" ? "#8E2323" : "#1B5E34"}">${m.tipo === "saida" ? "−" : "+"} ${brl(m.valor)}</td></tr>`).join("")}</table>` : `<div class="muted">Nenhuma movimentação.</div>`}
+        </div>
+        ${aberto ? `<div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="font-weight:600">Fechar o caixa</div>
+          <label class="lbl" for="contado">Dinheiro contado na gaveta (R$)</label>
+          <input id="contado" class="inp" type="number" step="0.01" min="0" placeholder="${esperado.toFixed(2)}" oninput="const v=this.value;document.getElementById('difCx').innerHTML=v===''?'':'Diferença: <b>'+brl(Number(v)-${esperado})+'</b>'">
+          <div id="difCx" class="muted"></div>
+          <button class="btn p" onclick="fecharCaixa(${esperado})">Fechar caixa</button>
+          <div class="muted" style="font-size:12px">Pode deixar em branco se não quiser contar agora.</div></div>`
+        : (cx.dinheiro_contado != null ? `<div class="card"><div class="linha"><span>Contado</span><b class="num">${brl(cx.dinheiro_contado)}</b></div><div class="linha"><span>Diferença</span><b class="num">${brl(Number(cx.dinheiro_contado) - Number(cx.dinheiro_esperado || 0))}</b></div></div>` : "")}
+      </div>
+    </div>`;
+  if (aberto) $("#tela").innerHTML = html; else $("#detCaixa").innerHTML = `<div style="margin-top:16px;display:flex;flex-direction:column;gap:14px">${html}</div>`;
+}
+async function verCaixa(id){ const { data } = await sb.from("caixas").select("*").eq("id", id).single(); if (data) desenharCaixa(data, false); }
+async function abrirCaixa(){
+  const troco = Math.max(0, Number($("#trocoIni").value) || 0);
+  const { error } = await sb.from("caixas").insert({ troco_inicial: troco });
+  if (error) return toast(error.code === "23505" ? "Já existe um caixa aberto." : "Não foi possível abrir: " + error.message);
+  toast("Caixa aberto."); await carregarCaixa(); atualizarStatusCaixa(); telaCaixa();
+}
+async function movCaixa(tipo){
+  const valor = Number($("#movValor").value), motivo = $("#movMotivo").value.trim();
+  if (!(valor > 0)) return toast("Informe o valor.");
+  if (!motivo) return toast("Informe o motivo.");
+  const { error } = await sb.from("caixa_movimentos").insert({ caixa_id: S.caixa.id, tipo, valor, motivo });
+  if (error) return toast("Não salvou: " + error.message);
+  toast(tipo === "saida" ? "Saída registrada." : "Entrada registrada."); telaCaixa();
+}
+async function fecharCaixa(esperado){
+  const v = $("#contado").value;
+  if (!confirm("Fechar o caixa agora? Depois de fechado, só dá para vender abrindo um novo caixa.")) return;
+  const { error } = await sb.from("caixas").update({ status: "fechado", fechado_em: new Date().toISOString(), fechado_por: (await sb.auth.getUser()).data.user.id,
+    dinheiro_esperado: Math.round(esperado * 100) / 100, dinheiro_contado: v === "" ? null : Number(v) }).eq("id", S.caixa.id);
+  if (error) return toast("Não foi possível fechar: " + error.message);
+  S.caixa = null; atualizarStatusCaixa(); toast("Caixa fechado."); telaCaixa();
+}
+function atualizarStatusCaixa(){
+  const el = $("#tagCaixa"); if (!el) return;
+  el.className = "tag " + (S.caixa ? "o" : "w");
+  el.textContent = S.caixa ? `Caixa aberto desde ${hora(S.caixa.aberto_em)}` : "Caixa fechado";
 }
 
 /* ---------- modal do cliente da venda ---------- */
