@@ -1,6 +1,6 @@
 /* Service worker do sistema: sempre busca a versão nova; usa o cache só sem internet.
    Também faz com que o service worker do catálogo (na raiz do site) não controle esta pasta. */
-const V = "sistema-v14";
+const V = "sistema-v15";
 self.addEventListener("install", e => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {

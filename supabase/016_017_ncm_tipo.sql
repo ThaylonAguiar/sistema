@@ -1,0 +1,4 @@
+-- 016_buscar_ncm: busca NCM por código ou descrição sem acento
+-- 017_fiscal_por_tipo_titulo (04/12/2026): tipo_titulo(titulo) = parte antes do "-", sem "~", sem parênteses, sem acento (180 tipos)
+--   perfis_titulo(tipo pk, ncm, cest, st, origem, unidade); config.csosn_st/csosn_sem_st/cfop_st_dentro/cfop_sem_st_dentro/cfop_st_fora/cfop_sem_st_fora
+--   tipos_fiscal(), aplicar_perfis_titulo() (CSOSN/CFOP derivados da ST). Substitui o padrão por grupo/subgrupo (perfis_fiscais, sem uso).

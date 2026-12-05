@@ -45,6 +45,7 @@ td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
 .enc-t .enc-sub td{font-size:12px;color:var(--suave);padding:0 6px 8px;border-bottom:1px solid var(--borda)}
 .enc-sp{flex:1;border:0;border-radius:4px;background:var(--borda);font-size:9px;line-height:1;padding:0;cursor:pointer}.enc-sp:hover{background:var(--azul,#0B5A8E);color:#fff}
 .doc-aviso{font-size:12px;margin-top:3px;min-height:0}.doc-aviso.err{color:#B42318;font-weight:600}.doc-aviso.ok{color:#1B5E34}
+.pl-tab td,.pl-tab th{padding:6px}.pl-tab select{min-width:170px}
 .etq-it{border:1px solid var(--borda);border-radius:8px;padding:10px}.btn.achou{background:#FFF3B0;border-color:#E0C341}
 .enc-add{display:grid;grid-template-columns:minmax(0,1fr) 92px 120px 48px;gap:8px}
 @media (max-width:600px){.enc-add{grid-template-columns:92px minmax(0,1fr) 48px}.enc-add #encN{grid-column:1/-1}}
@@ -916,7 +917,7 @@ function formFiscal(it){
   const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
   return `<div class="fiscal">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas)</span></div>
-      ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo (Extras)</span>`}</div>
+      ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo de peça (Extras › Dados fiscais)</span>`}</div>
     <div class="grade2">
       <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" maxlength="80" autocomplete="off" placeholder="código ou descrição" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
       <label>CEST (só com ST)<input class="inp" id="fCest" inputmode="numeric" maxlength="9" value="${esc(it.cest || "")}"></label>
@@ -946,7 +947,7 @@ async function ncmExiste(ncm){
 async function voltarPadrao(){
   const { error } = await sb.from("itens").update({ fiscal_proprio: false }).eq("id", S.item.id);
   if (error) return toast("Erro: " + error.message);
-  await sb.rpc("aplicar_perfis_fiscais"); toast("O item voltou a usar o padrão do tipo."); abrirItem(S.item.id);
+  await sb.rpc("aplicar_perfis_titulo"); toast("O item voltou a usar o padrão do tipo de peça."); abrirItem(S.item.id);
 }
 async function salvarFiscal(){
   const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
@@ -1933,7 +1934,7 @@ async function salvarPrefs(k, v){
 }
 function telaExtras(){
   S.extrasAba = S.extrasAba || "funcoes";
-  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais por tipo de item"]);
+  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais"]);
   $("#tela").innerHTML = `<div class="abas-painel">${abas.map(([k,l]) => `<button class="aba ${S.extrasAba===k?"on":""}" onclick="S.extrasAba='${k}';telaExtras()">${l}</button>`).join("")}</div><div id="extrasCont" style="display:flex;flex-direction:column;gap:14px"></div>`;
   if (S.extrasAba === "fiscal") return extrasFiscal();
   extrasGeral();
@@ -1971,70 +1972,99 @@ async function trocarEstoque(novo){
   S.config.controla_estoque = novo; toast(novo ? "Controle de estoque ligado." : "Controle de estoque desligado."); ir("extras");
 }
 
-/* ---------- Extras › Dados fiscais por tipo de item ---------- */
+/* ---------- Extras › Dados fiscais (padrão da loja + padrão por tipo de peça, pelo título) ---------- */
+const fmtNcm = n => n ? String(n).replace(/(\d{4})(\d{2})(\d{2})/, "$1.$2.$3") : "";
 async function extrasFiscal(alvo){
-  const [{ data: gs }, { data: pfs }, { count: nNcm }, { data: eansRuins }] = await Promise.all([sb.rpc("grupos_fiscal"), sb.from("perfis_fiscais").select("*"), sb.from("ncm").select("*", { count: "exact", head: true }), sb.rpc("gtins_invalidos")]);
-  S.pfGrupos = gs || [];
-  S.pf = Object.fromEntries((pfs || []).map(p => [p.grupo + "|" + p.subgrupo, p]));
-  const porGrupo = {}; (gs || []).forEach(g => (porGrupo[g.grupo] = porGrupo[g.grupo] || []).push(g));
-  const resumo = p => p ? `<span class="num">${p.ncm ? p.ncm.replace(/(\d{4})(\d{2})(\d{2})/, "$1.$2.$3") : "sem NCM"}</span> · CSOSN ${esc(p.csosn || "—")} · CFOP ${esc(p.cfop_estadual || "—")}${p.cest ? " · CEST " + esc(p.cest) : ""}${p.cclasstrib ? " · cClassTrib " + esc(p.cclasstrib) : ""}${CSOSN_ST.includes(String(p.csosn || "").trim()) && !p.cest ? ' <span class="tag d">falta CEST</span>' : ""}` : `<span class="muted">sem padrão</span>`;
-  const linha = (grupo, sub, itens, semNcm, prop, rot) => { const k = grupo + "|" + sub, p = S.pf[k], ab = S.pfAberto === k;
-    return `<tr class="${ab ? "pf-aberto" : ""}"><td>${rot}</td><td class="num">${itens}</td><td>${semNcm ? `<span class="tag d">${semNcm}</span>` : '<span class="tag o">0</span>'}</td><td>${resumo(p)}</td>
-      <td style="text-align:right"><button class="btn s" onclick="S.pfAberto=${ab ? "null" : `'${k.replace(/'/g, "\\'")}'`};extrasFiscal()">${ab ? "Fechar" : p ? "Editar" : "Definir"}</button></td></tr>
-      ${ab ? `<tr><td colspan="5">${formPerfil(grupo, sub, p, itens - prop)}</td></tr>` : ""}`; };
-  const c = S.config, opc = (lista, cur) => `<option value="">— a definir —</option>` + lista.map(([v, l]) => `<option value="${v}" ${String(cur || "").trim() === v ? "selected" : ""}>${l}</option>`).join("");
-  (alvo || $("#extrasCont")).innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
-    <div style="font-weight:700;font-size:17px">Padrões da loja (valem para todos os itens)</div>
-    <div class="muted">PIS e COFINS no Simples costumam ser iguais para tudo. O CST do IBS/CBS e o cClassTrib entram em 04/01/2027; o que você colocar aqui vale para todo item ou tipo que não tiver um valor próprio. Confirme os códigos com o seu contador.</div>
+  const [{ data: tps }, { data: pts }, { count: nNcm }, { data: eansRuins }] = await Promise.all([sb.rpc("tipos_fiscal"), sb.from("perfis_titulo").select("*"),
+    sb.from("ncm").select("*", { count: "exact", head: true }), sb.rpc("gtins_invalidos")]);
+  S.ptTipos = tps || []; S.pt = Object.fromEntries((pts || []).map(p => [p.tipo, p])); S.ptNcmOk = !!nNcm;
+  const c = S.config, opc = (lista, cur) => `<option value="">— a definir —</option>` + lista.map(([v, l]) => `<option value="${v}" ${String(cur ?? "").trim() === v ? "selected" : ""}>${l}</option>`).join("");
+  const csosnOp = [["500","500 · ICMS já recolhido por ST"],["102","102 · Tributada sem permissão de crédito"],["101","101 · Com permissão de crédito"],["103","103 · Isenção por faixa de receita"],["300","300 · Imune"],["400","400 · Não tributada"],["900","900 · Outros"]];
+  (alvo || $("#extrasCont")).innerHTML = `
+  <details class="card ajuda-fiscal" style="margin-bottom:14px" ${S.ajudaFiscal ? "open" : ""} ontoggle="S.ajudaFiscal=this.open">
+    <summary style="font-weight:700;font-size:17px;cursor:pointer">O que é cada campo? (leia uma vez)</summary>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;font-size:14px">
+      <div><b>Para cada tipo de peça você só define 2 coisas: o NCM e se a peça tem ST.</b> O resto vem sozinho dos padrões da loja.</div>
+      <div><b>NCM</b>: a classificação da mercadoria (8 números). Ex.: filtro de óleo = 8421.23.00.</div>
+      <div><b>ST (substituição tributária)</b>: quando o ICMS da peça já foi pago lá atrás, pelo fabricante ou distribuidor. Quase toda autopeça em Goiás é assim. Para saber, olhe a nota de compra da peça: se veio com ICMS-ST (o distribuidor cobra o "ICMS ST" ou a nota dele usa CST 10/60 ou CSOSN 500), marque <b>Sim</b>.</div>
+      <div><b>CEST</b>: código de 7 números que identifica a mercadoria da ST. Só é preciso quando a peça tem ST. Ele depende do NCM (ex.: 01.xxx.xx para autopeças) e costuma vir na nota de compra.</div>
+      <div><b>CSOSN</b> e <b>CFOP</b>: dizem à SEFAZ "como" o ICMS foi tratado na venda. No Simples eles seguem a ST: com ST → CSOSN 500 e CFOP 5405 (dentro de GO) / 6404 (fora); sem ST → CSOSN 102 e CFOP 5102 / 6102. Já deixei esses valores nos padrões da loja; o contador só confirma.</div>
+      <div><b>Origem</b>: 0 = nacional. Use outro número só se a peça for importada (1, 2…). <b>Unidade</b>: quase sempre UN.</div>
+      <div><b>PIS/COFINS</b>, <b>IBS/CBS</b>, <b>cClassTrib</b>, <b>regime do IBS/CBS</b> e <b>atividade do Simples</b>: são da empresa, iguais para todas as peças. Preencha uma vez nos padrões da loja, com o seu contador.</div>
+    </div>
+  </details>
+
+  <div class="card" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+    <div style="font-weight:700;font-size:17px">Padrões da loja (valem para todas as peças)</div>
+    <div class="muted">CSOSN e CFOP já vêm com os valores usuais do Simples para varejo. Confirme com o seu contador. Mudou algum? Ao salvar, o sistema reaplica em todos os itens.</div>
+    <div class="scr"><table class="pl-tab"><tr><th></th><th>CSOSN</th><th>CFOP dentro de GO</th><th>CFOP fora de GO</th></tr>
+      <tr><td><b>Peça com ST</b></td><td><select class="inp" id="lCsSt">${opc(csosnOp, c.csosn_st)}</select></td>
+        <td><select class="inp" id="lCfStD">${opc([["5405","5405 · venda com ST (substituído)"],["5102","5102"]], c.cfop_st_dentro)}</select></td>
+        <td><select class="inp" id="lCfStF">${opc([["6404","6404 · venda com ST já retido"],["6403","6403"],["6102","6102"]], c.cfop_st_fora)}</select></td></tr>
+      <tr><td><b>Peça sem ST</b></td><td><select class="inp" id="lCsNo">${opc(csosnOp, c.csosn_sem_st)}</select></td>
+        <td><select class="inp" id="lCfNoD">${opc([["5102","5102 · venda de mercadoria"]], c.cfop_sem_st_dentro)}</select></td>
+        <td><select class="inp" id="lCfNoF">${opc([["6102","6102 · venda de mercadoria"]], c.cfop_sem_st_fora)}</select></td></tr></table></div>
     <div class="grade2">
       <label class="lbl">CST do PIS<select class="inp" id="lPis">${opc(PISCOFINS_CST, c.pis_cst)}</select></label>
       <label class="lbl">CST da COFINS<select class="inp" id="lCof">${opc(PISCOFINS_CST, c.cofins_cst)}</select></label>
-      <label class="lbl">CST IBS/CBS<input class="inp" id="lCst" inputmode="numeric" maxlength="3" value="${esc(c.cst_ibscbs || "")}" placeholder="3 dígitos"></label>
-      <label class="lbl">cClassTrib<input class="inp" id="lCcl" inputmode="numeric" maxlength="6" value="${esc(c.cclasstrib || "")}" placeholder="6 dígitos"></label>
-      <label class="lbl">Regime do IBS/CBS (tpRegimeIBSCBS)<select class="inp" id="lReg">${opc([["1","1 · Recolhe IBS/CBS dentro do Simples (DAS)"],["2","2 · Optou por recolher IBS/CBS no regime regular"]], c.tp_regime_ibscbs)}</select></label>
+      <label class="lbl">CST IBS/CBS (2027)<input class="inp" id="lCst" inputmode="numeric" maxlength="3" value="${esc(c.cst_ibscbs || "")}" placeholder="3 dígitos"></label>
+      <label class="lbl">cClassTrib (2027)<input class="inp" id="lCcl" inputmode="numeric" maxlength="6" value="${esc(c.cclasstrib || "")}" placeholder="6 dígitos"></label>
+      <label class="lbl">Regime do IBS/CBS<select class="inp" id="lReg">${opc([["1","1 · Recolhe IBS/CBS dentro do Simples (DAS)"],["2","2 · Optou pelo regime regular"]], c.tp_regime_ibscbs)}</select></label>
       <label class="lbl">Atividade do Simples (cAtivSN)<input class="inp" id="lAtiv" inputmode="numeric" maxlength="2" value="${esc(c.cativsn || "")}" placeholder="2 dígitos"></label></div>
-    <div class="muted" style="font-size:12px">Regime do IBS/CBS e atividade do Simples: campos novos da NT 2026.005 (Simples Nacional na NF-e/NFC-e). A atividade vai em todo item da nota; se algum tipo de peça tiver atividade diferente, dá para mudar no padrão por tipo.</div>
     <div><button class="btn p" onclick="salvarPadraoLoja()">Salvar padrões da loja</button></div></div>
+
   ${(eansRuins || []).length ? `<div class="card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
     <div style="font-weight:700;font-size:17px">EAN que não confere <span class="tag d">${eansRuins.length}</span></div>
     <div class="muted">O último dígito destes códigos não bate: a SEFAZ recusaria a nota. Abra o item, corrija o EAN na aba "Marcas e códigos" ou apague (sem EAN a nota sai como "SEM GTIN").</div>
     <div class="scr"><table><tr><th>ID</th><th>Item</th><th>Marca · código</th><th>EAN cadastrado</th><th></th></tr>
     ${eansRuins.map(r => `<tr><td class="num">${esc(r.catalogo_id)}</td><td>${esc(r.titulo)}</td><td>${esc(r.marca)} · ${esc(r.codigo || "")}</td><td class="num">${esc(r.gtin)}</td>
       <td><button class="btn s" onclick="abrirItemDeOutraTela('${r.item_id}')">Abrir item</button></td></tr>`).join("")}</table></div></div>` : ""}
+
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div style="font-weight:700;font-size:17px">Dados fiscais por tipo de item</div>
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div style="font-weight:700;font-size:17px">Dados fiscais por tipo de peça</div>
       <button class="btn" onclick="exportarFiscalContador()">⬇ Planilha para o contador</button></div>
-    <div class="muted">Defina NCM, CEST, CSOSN, CFOP, origem e unidade uma vez por subgrupo (ou para o grupo inteiro) e o sistema aplica em todos os itens daquele tipo. Itens que você editou à mão ficam com os dados próprios. Confirme os códigos com o seu contador.</div>
-    ${nNcm ? `<div class="muted">Tabela oficial de NCM carregada: ${nNcm.toLocaleString("pt-BR")} códigos${S.config.ncm_versao ? " · " + esc(S.config.ncm_versao) : ""}. O campo NCM sugere enquanto você digita e não aceita código que não existe.</div>`
-      : `<div class="msg" style="font-size:13px">A tabela oficial de NCM ainda não foi carregada, então o campo não sugere códigos. Importe o arquivo ncm_vigente_20261204.csv na tabela "ncm" do Supabase (Table Editor › ncm › Insert › Import data from CSV).</div>`}
-    <div class="scr"><table><tr><th>Tipo de item</th><th>Itens</th><th>Sem NCM</th><th>Padrão definido</th><th></th></tr>
-    ${Object.entries(porGrupo).map(([g, subs]) => {
-      const tot = subs.reduce((s, x) => s + Number(x.itens), 0), sem = subs.reduce((s, x) => s + Number(x.sem_ncm), 0), prop = subs.reduce((s, x) => s + Number(x.proprios), 0);
-      return linha(g, "", tot, sem, prop, `<b>${esc(g)}</b> <span class="muted">(grupo inteiro)</span>`) +
-        subs.filter(x => x.subgrupo).map(x => linha(g, x.subgrupo, Number(x.itens), Number(x.sem_ncm), Number(x.proprios), `<span style="padding-left:16px;display:inline-block">› ${esc(x.subgrupo)}</span>`)).join("");
-    }).join("")}</table></div></div>`;
+    <div class="muted">O tipo vem do título do item (a parte antes do "-"), sem o lado ou a posição: "AMORTECEDOR(D/LE)-GOL" e "~AMORTECEDOR(T)-UNO" são do tipo AMORTECEDOR. Defina uma vez e vale para todos os itens daquele tipo. Item com dados próprios (editado na ficha) não é alterado.</div>
+    ${S.ptNcmOk ? "" : `<div class="msg" style="font-size:13px">A tabela oficial de NCM não está carregada: o campo NCM não vai sugerir códigos.</div>`}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input class="inp" id="ptQ" style="flex:1 1 220px" placeholder="Buscar tipo (ex.: amortecedor, mangueira)" value="${esc(S.ptQ || "")}" oninput="S.ptQ=this.value;desenharTipos()" aria-label="Buscar tipo de peça">
+      ${[["todos","Todos"],["falta","Sem NCM"],["ok","Definidos"]].map(([k, l]) => `<button class="chip ${(S.ptF || "todos") === k ? "on" : ""}" onclick="S.ptF='${k}';desenharTipos()">${l}</button>`).join("")}</div>
+    <div class="muted" id="ptConta"></div>
+    <div class="scr" id="ptLista"></div></div>`;
+  desenharTipos();
 }
-function formPerfil(grupo, sub, p, alcance){
-  p = p || {};
+function ptTxt(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase(); }
+function desenharTipos(){
+  const q = ptTxt(S.ptQ).trim(), f = S.ptF || "todos";
+  const L = S.ptTipos.filter(t => (!q || ptTxt(t.tipo).includes(q)) && (f === "todos" || (f === "falta" ? !(S.pt[t.tipo] && S.pt[t.tipo].ncm) : !!(S.pt[t.tipo] && S.pt[t.tipo].ncm))));
+  const def = S.ptTipos.filter(t => S.pt[t.tipo] && S.pt[t.tipo].ncm).length;
+  $("#ptConta").textContent = `${def} de ${S.ptTipos.length} tipos definidos · mostrando ${L.length}`;
+  $("#ptLista").innerHTML = `<table><tr><th>Tipo de peça</th><th>Itens</th><th>NCM</th><th>ST</th><th>CEST</th><th></th></tr>
+    ${L.map(t => { const p = S.pt[t.tipo], ab = S.ptAberto === t.tipo, k = esc(JSON.stringify(t.tipo));
+      return `<tr class="${ab ? "pf-aberto" : ""}"><td><b>${esc(t.tipo)}</b><div class="muted" style="font-size:12px">ex.: ${esc(t.exemplo)}</div></td>
+        <td class="num">${t.itens}${Number(t.proprios) ? `<div class="muted" style="font-size:11px">${t.proprios} próprio(s)</div>` : ""}</td>
+        <td class="num">${p && p.ncm ? fmtNcm(p.ncm) : '<span class="tag d">falta</span>'}</td>
+        <td>${p ? (p.st ? "Sim" : "Não") : "—"}</td>
+        <td class="num">${p && p.cest ? esc(p.cest) : p && p.st ? '<span class="tag d">falta</span>' : "—"}</td>
+        <td style="text-align:right"><button class="btn s" onclick="S.ptAberto=${ab ? "null" : k};desenharTipos()">${ab ? "Fechar" : p ? "Editar" : "Definir"}</button></td></tr>
+        ${ab ? `<tr><td colspan="6">${formTipo(t, p)}</td></tr>` : ""}`; }).join("")}</table>`;
+  if (S.ptAberto) { const n = $("#tNcm"); if (n) { n.focus(); if (n.value) sugerirNcm(n.value); } }
+}
+function formTipo(t, p){
+  p = p || { st: true, origem: 0, unidade: "UN" };
   const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
   return `<div class="fiscal" style="margin:4px 0 10px">
-    <div style="font-weight:600">${esc(grupo)}${sub ? " › " + esc(sub) : " (grupo inteiro: vale para os subgrupos sem padrão próprio)"}</div>
+    <div style="font-weight:600">${esc(t.tipo)} <span class="muted" style="font-weight:400">· ${t.itens} item(ns)</span></div>
     <div class="grade2">
-      <label>NCM (8 dígitos)<input class="inp" id="pNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: filtrar óleo)"></label>
-      <label>CEST (só com ST)<input class="inp" id="pCest" inputmode="numeric" maxlength="9" value="${esc(p.cest || "")}" placeholder="ex.: 0100700"></label>
-      <label>CSOSN<select class="inp" id="pCsosn">${op("","—",p.csosn)}${op("102","102 · sem permissão de crédito",p.csosn)}${op("500","500 · ICMS-ST já recolhido",p.csosn)}${op("101","101",p.csosn)}${op("103","103",p.csosn)}${op("300","300 · imune",p.csosn)}${op("400","400 · não tributada",p.csosn)}${op("900","900 · outros",p.csosn)}</select></label>
-      <label>CFOP dentro de GO<select class="inp" id="pCfop">${op("","—",p.cfop_estadual)}${op("5102","5102 · venda normal",p.cfop_estadual)}${op("5405","5405 · venda com ST",p.cfop_estadual)}</select></label>
-      <label>CFOP fora de GO<select class="inp" id="pCfop6">${op("","—",p.cfop_interestadual)}${op("6102","6102",p.cfop_interestadual)}${op("6403","6403",p.cfop_interestadual)}${op("6404","6404",p.cfop_interestadual)}</select></label>
-      <label>Origem<select class="inp" id="pOrig">${op(0,"0 · Nacional",p.origem ?? 0)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
-      <label>Unidade<input class="inp" id="pUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
-      <label>CST IBS/CBS<input class="inp" id="pCst" inputmode="numeric" maxlength="3" value="${esc(p.cst_ibscbs || "")}" placeholder="${S.config.cst_ibscbs ? "padrão da loja: " + S.config.cst_ibscbs : "3 dígitos"}"></label>
-      <label>cClassTrib<input class="inp" id="pCcl" inputmode="numeric" maxlength="6" value="${esc(p.cclasstrib || "")}" placeholder="${S.config.cclasstrib ? "padrão da loja: " + S.config.cclasstrib : "6 dígitos"}"></label>
-      <label>Atividade do Simples<input class="inp" id="pAtiv" inputmode="numeric" maxlength="2" value="${esc(p.cativsn || "")}" placeholder="${S.config.cativsn ? "padrão da loja: " + S.config.cativsn : "2 dígitos"}"></label>
+      <label>NCM<input class="inp" id="tNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: amortecedor)"></label>
+      <label>Tem ST?<select class="inp" id="tSt">${op("1","Sim · comprada com ICMS-ST",p.st ? "1" : "0")}${op("0","Não",p.st ? "1" : "0")}</select></label>
+      <label>CEST (se tem ST)<input class="inp" id="tCest" inputmode="numeric" maxlength="9" value="${esc(p.cest || "")}" placeholder="7 números"></label>
+      <label>Origem<select class="inp" id="tOrig">${op(0,"0 · Nacional",p.origem)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
+      <label>Unidade<input class="inp" id="tUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
     </div>
-    <div id="ncmDesc" class="muted" style="font-size:12px"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarPerfil(${esc(JSON.stringify(grupo))}, ${esc(JSON.stringify(sub))})">Salvar e aplicar nos itens</button>
-      <span class="muted">Vai valer para até ${alcance} item(ns) deste tipo que não têm dados próprios.</span></div>
-  </div><datalist id="listaNcm"></datalist>`;
+    <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarTipo(${esc(JSON.stringify(t.tipo))})">Salvar e aplicar nos itens</button>
+      <span class="muted">Vale para até ${t.itens - Number(t.proprios || 0)} item(ns) deste tipo. CSOSN e CFOP vêm dos padrões da loja, conforme a ST.</span></div>
+  </div>`;
 }
 let ncmSeq = 0;
 // "Posição › Subposição › Item": na lista aparece primeiro o item (a parte específica)
@@ -2049,50 +2079,53 @@ async function sugerirNcm(v){
   if (box) { box.textContent = ex ? "✓ " + ex.descricao : d.length === 8 ? "⚠ NCM não encontrado na tabela oficial vigente." : "";
     box.style.color = ex ? "#1B5E34" : d.length === 8 ? "#B42318" : ""; }
 }
-async function salvarPerfil(grupo, sub){
-  const ncm = soDig($("#pNcm").value), cest = soDig($("#pCest").value);
-  if (/[A-Za-zÀ-ú]/.test($("#pNcm").value)) return toast("No campo NCM, escolha um código da lista (8 números).");
-  if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
-  if (ncm && !(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
-  if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
-  const cst = soDig($("#pCst").value), ccl = soDig($("#pCcl").value);
-  if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
-  if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
-  const ativ = soDig($("#pAtiv").value); if (ativ && ativ.length !== 2) return toast("A atividade do Simples tem 2 dígitos.");
-  if (CSOSN_ST.includes($("#pCsosn").value) && !cest) return toast("Com CSOSN de substituição tributária o CEST é obrigatório.");
-  const reg = { grupo, subgrupo: sub, ncm: ncm || null, cest: cest || null, csosn: $("#pCsosn").value || null, cfop_estadual: $("#pCfop").value || null,
-    cfop_interestadual: $("#pCfop6").value || null, origem: Number($("#pOrig").value), unidade: ($("#pUn").value || "UN").toUpperCase(),
-    cst_ibscbs: cst || null, cclasstrib: ccl || null, cativsn: ativ || null, atualizado_em: new Date().toISOString() };
-  const { error } = await sb.from("perfis_fiscais").upsert(reg, { onConflict: "grupo,subgrupo" });
+async function salvarTipo(tipo){
+  const bruto = $("#tNcm").value;
+  if (/[A-Za-zÀ-ú]/.test(bruto)) return toast("No campo NCM, escolha um código da lista (8 números).");
+  const ncm = soDig(bruto), cest = soDig($("#tCest").value), st = $("#tSt").value === "1";
+  if (!ncm || ncm.length !== 8) return toast("Informe o NCM (8 números).");
+  if (!(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
+  if (cest && cest.length !== 7) return toast("O CEST tem 7 números.");
+  if (st && !cest) return toast("Peça com ST precisa do CEST. Ele costuma vir na nota de compra da peça.");
+  const reg = { tipo, ncm, cest: st ? cest : null, st, origem: Number($("#tOrig").value), unidade: ($("#tUn").value || "UN").toUpperCase(), atualizado_em: new Date().toISOString() };
+  const { error } = await sb.from("perfis_titulo").upsert(reg, { onConflict: "tipo" });
   if (error) return toast("Não salvou: " + error.message);
-  const { data: n, error: e2 } = await sb.rpc("aplicar_perfis_fiscais");
+  const { data: n, error: e2 } = await sb.rpc("aplicar_perfis_titulo");
   if (e2) return toast("Salvo, mas não aplicou: " + e2.message);
-  toast(`Padrão salvo · ${n} item(ns) atualizado(s).`); S.pfAberto = null; extrasFiscal();
+  S.pt[tipo] = reg; S.ptAberto = null;
+  const t = S.ptTipos.find(x => x.tipo === tipo); if (t) t.sem_ncm = 0;
+  toast(`${tipo}: salvo · ${n} item(ns) atualizado(s).`); desenharTipos();
 }
-
 async function salvarPadraoLoja(){
   const cst = soDig($("#lCst").value), ccl = soDig($("#lCcl").value);
   if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
   if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
   const ativ = soDig($("#lAtiv").value); if (ativ && ativ.length !== 2) return toast("A atividade do Simples tem 2 dígitos (com zero à esquerda).");
   const up = { pis_cst: $("#lPis").value || null, cofins_cst: $("#lCof").value || null, cst_ibscbs: cst || null, cclasstrib: ccl || null,
-    tp_regime_ibscbs: $("#lReg").value ? Number($("#lReg").value) : null, cativsn: ativ || null, atualizado_em: new Date().toISOString() };
+    tp_regime_ibscbs: $("#lReg").value ? Number($("#lReg").value) : null, cativsn: ativ || null,
+    csosn_st: $("#lCsSt").value || null, csosn_sem_st: $("#lCsNo").value || null, cfop_st_dentro: $("#lCfStD").value || null,
+    cfop_sem_st_dentro: $("#lCfNoD").value || null, cfop_st_fora: $("#lCfStF").value || null, cfop_sem_st_fora: $("#lCfNoF").value || null,
+    atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("config").update(up).eq("id", true);
   if (error) return toast("Não salvou: " + error.message);
-  Object.assign(S.config, up); toast("Padrões da loja salvos.");
+  Object.assign(S.config, up);
+  const { data: n } = await sb.rpc("aplicar_perfis_titulo");
+  toast("Padrões da loja salvos" + (n ? ` · ${n} item(ns) atualizado(s).` : "."));
 }
 function abrirItemDeOutraTela(id){ ir("venda"); setTimeout(() => abrirItem(id), 120); }
 function exportarFiscalContador(){
   const c = S.config, cel = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const linhas = [["Grupo","Subgrupo","Qtd. itens","NCM","CEST","CSOSN","CFOP dentro de GO","CFOP fora de GO","Origem","Unidade","CST IBS/CBS","cClassTrib","Atividade do Simples (cAtivSN)"]];
-  const add = (g, sub, n) => { const p = S.pf[g + "|" + sub] || {}; linhas.push([g, sub || "(grupo inteiro)", n, p.ncm, p.cest, p.csosn, p.cfop_estadual, p.cfop_interestadual, p.origem, p.unidade, p.cst_ibscbs, p.cclasstrib, p.cativsn]); };
-  const porGrupo = {}; S.pfGrupos.forEach(x => (porGrupo[x.grupo] = porGrupo[x.grupo] || []).push(x));
-  Object.entries(porGrupo).forEach(([g, subs]) => { add(g, "", subs.reduce((s, x) => s + Number(x.itens), 0)); subs.filter(x => x.subgrupo).forEach(x => add(g, x.subgrupo, x.itens)); });
-  linhas.push([]); linhas.push(["Padrões da loja", "", "", "", "", "", "", "", "", "", c.cst_ibscbs, c.cclasstrib, c.cativsn]);
-  linhas.push(["CST PIS", c.pis_cst]); linhas.push(["CST COFINS", c.cofins_cst]);
-  linhas.push(["Regime do IBS/CBS (tpRegimeIBSCBS)", c.tp_regime_ibscbs]); linhas.push(["Atividade do Simples padrão (cAtivSN)", c.cativsn]);
-  linhas.push(["Empresa do Simples Nacional (CRT 1), Cidade Ocidental - GO. Gerado em " + new Date().toLocaleString("pt-BR")]);
-  const csv = "\ufeff" + linhas.map(l => l.map(cel).join(";")).join("\r\n");
+  const L = [["Tipo de peça","Qtd. itens","Exemplo de título","NCM","Tem ST? (S/N)","CEST","Origem","Unidade"]];
+  S.ptTipos.forEach(t => { const p = S.pt[t.tipo] || {}; L.push([t.tipo, t.itens, t.exemplo, p.ncm ? fmtNcm(p.ncm) : "", p.ncm ? (p.st ? "S" : "N") : "", p.cest, p.origem ?? "", p.unidade || ""]); });
+  L.push([]); L.push(["PADRÕES DA LOJA"]);
+  L.push(["CSOSN peça com ST", c.csosn_st]); L.push(["CSOSN peça sem ST", c.csosn_sem_st]);
+  L.push(["CFOP com ST dentro de GO", c.cfop_st_dentro]); L.push(["CFOP com ST fora de GO", c.cfop_st_fora]);
+  L.push(["CFOP sem ST dentro de GO", c.cfop_sem_st_dentro]); L.push(["CFOP sem ST fora de GO", c.cfop_sem_st_fora]);
+  L.push(["CST PIS", c.pis_cst]); L.push(["CST COFINS", c.cofins_cst]);
+  L.push(["CST IBS/CBS (a partir de 04/01/2027)", c.cst_ibscbs]); L.push(["cClassTrib (a partir de 04/01/2027)", c.cclasstrib]);
+  L.push(["Regime do IBS/CBS - tpRegimeIBSCBS (NT 2026.005)", c.tp_regime_ibscbs]); L.push(["Atividade do Simples - cAtivSN (NT 2026.005)", c.cativsn]);
+  L.push([]); L.push(["Empresa do Simples Nacional (CRT 1), varejo de autopeças, Cidade Ocidental - GO. Gerado em " + new Date().toLocaleString("pt-BR")]);
+  const csv = "﻿" + L.map(l => l.map(cel).join(";")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "dados-fiscais-por-tipo.csv"; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
