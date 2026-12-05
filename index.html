@@ -1987,7 +1987,7 @@ async function extrasFiscal(alvo){
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;font-size:14px">
       <div><b>Igual ao sistema atual da loja: para cada tipo de peça você define só o NCM, o CEST e a Operação (CSOSN).</b> O resto é fixo da loja e já está preenchido.</div>
       <div><b>NCM</b>: a classificação da mercadoria (8 números). Ex.: bico injetor = 8409.99.61.</div>
-      <div><b>CEST</b>: código de 7 números ligado ao NCM (ex.: 01.054.00). Preencha quando o NCM tiver CEST; ele aparece no cadastro do sistema atual e nas notas de compra. Se o NCM não tem CEST, deixe vazio.</div>
+      <div><b>CEST</b>: código de 7 números que depende do NCM: cada NCM tem o seu CEST (ou nenhum). Ele aparece no cadastro do sistema atual e nas notas de compra. Se o NCM não tem CEST, deixe vazio.</div>
       <div><b>Operação (CSOSN)</b>: no Simples, <b>102</b> (tributada pelo Simples Nacional sem permissão de crédito) serve para quase tudo; é o padrão da loja. Mude só se o contador orientar outro para algum tipo.</div>
       <div><b>CFOP</b>: sai sozinho da operação. Com 102 → 5102 (venda dentro de GO) / 6102 (fora de GO).</div>
       <div><b>Fixos da loja</b> (iguais ao sistema atual): PIS 99, COFINS 99, IPI 53 (saída não tributada) com enquadramento 999, origem 0 (nacional), unidade UN.</div>
@@ -2061,7 +2061,7 @@ function formTipo(t, p){
     <div style="font-weight:600">${esc(t.tipo)} <span class="muted" style="font-weight:400">· ${t.itens} item(ns)</span></div>
     <div class="grade2">
       <label>NCM<input class="inp" id="tNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: amortecedor)"></label>
-      <label>CEST (se o NCM tiver)<input class="inp" id="tCest" inputmode="numeric" maxlength="9" value="${esc(p.cest ? fmtCest(p.cest) : "")}" placeholder="ex.: 01.054.00" oninput="this.value=fmtCest(this.value)"></label>
+      <label>CEST (se o NCM tiver)<input class="inp" id="tCest" inputmode="numeric" maxlength="9" value="${esc(p.cest ? fmtCest(p.cest) : "")}" placeholder="conforme o NCM (vazio se não tiver)" oninput="this.value=fmtCest(this.value)"></label>
       <label>Operação (CSOSN)<select class="inp" id="tCs">${op("", "Padrão da loja (" + (S.config.csosn_padrao || "102") + ")", p.csosn || "")}${["101","102","103","300","400","500","900"].filter(v => v !== (S.config.csosn_padrao || "102")).map(v => op(v, v, p.csosn || "")).join("")}</select></label>
       <label>Origem<select class="inp" id="tOrig">${op(0,"0 · Nacional",p.origem)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
       <label>Unidade<input class="inp" id="tUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
