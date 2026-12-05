@@ -918,7 +918,7 @@ function formFiscal(it){
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas)</span></div>
       ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo (Extras)</span>`}</div>
     <div class="grade2">
-      <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" inputmode="numeric" maxlength="10" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
+      <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" maxlength="80" autocomplete="off" placeholder="código ou descrição" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
       <label>CEST (só com ST)<input class="inp" id="fCest" inputmode="numeric" maxlength="9" value="${esc(it.cest || "")}"></label>
       <label>CSOSN<select class="inp" id="fCsosn">${op("","—",it.csosn)}${op("102","102 · sem permissão de crédito",it.csosn)}${op("500","500 · ICMS-ST já recolhido",it.csosn)}${op("101","101",it.csosn)}${op("103","103",it.csosn)}${op("300","300 · imune",it.csosn)}${op("400","400 · não tributada",it.csosn)}${op("900","900 · outros",it.csosn)}</select></label>
       <label>CFOP dentro de GO<select class="inp" id="fCfop">${op("","—",it.cfop_estadual)}${op("5102","5102 · venda normal",it.cfop_estadual)}${op("5405","5405 · venda com ST",it.cfop_estadual)}</select></label>
@@ -950,6 +950,7 @@ async function voltarPadrao(){
 }
 async function salvarFiscal(){
   const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
+  if (/[A-Za-zÀ-ú]/.test($("#fNcm").value)) return toast("No campo NCM, escolha um código da lista (8 números).");
   if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
   if (ncm && !(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
   if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
@@ -2019,7 +2020,7 @@ function formPerfil(grupo, sub, p, alcance){
   return `<div class="fiscal" style="margin:4px 0 10px">
     <div style="font-weight:600">${esc(grupo)}${sub ? " › " + esc(sub) : " (grupo inteiro: vale para os subgrupos sem padrão próprio)"}</div>
     <div class="grade2">
-      <label>NCM (8 dígitos)<input class="inp" id="pNcm" list="listaNcm" inputmode="numeric" maxlength="10" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="ex.: 84212300"></label>
+      <label>NCM (8 dígitos)<input class="inp" id="pNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: filtrar óleo)"></label>
       <label>CEST (só com ST)<input class="inp" id="pCest" inputmode="numeric" maxlength="9" value="${esc(p.cest || "")}" placeholder="ex.: 0100700"></label>
       <label>CSOSN<select class="inp" id="pCsosn">${op("","—",p.csosn)}${op("102","102 · sem permissão de crédito",p.csosn)}${op("500","500 · ICMS-ST já recolhido",p.csosn)}${op("101","101",p.csosn)}${op("103","103",p.csosn)}${op("300","300 · imune",p.csosn)}${op("400","400 · não tributada",p.csosn)}${op("900","900 · outros",p.csosn)}</select></label>
       <label>CFOP dentro de GO<select class="inp" id="pCfop">${op("","—",p.cfop_estadual)}${op("5102","5102 · venda normal",p.cfop_estadual)}${op("5405","5405 · venda com ST",p.cfop_estadual)}</select></label>
@@ -2036,17 +2037,21 @@ function formPerfil(grupo, sub, p, alcance){
   </div><datalist id="listaNcm"></datalist>`;
 }
 let ncmSeq = 0;
+// "Posição › Subposição › Item": na lista aparece primeiro o item (a parte específica)
+const ncmRotulo = d => { const p = String(d || "").split(" › "); return p.length > 1 ? p[p.length - 1] + " — " + p[0] : p[0]; };
 async function sugerirNcm(v){
   const d = soDig(v), t = String(v).trim(), seq = ++ncmSeq;
-  if (d.length < 2 && t.length < 3) return;
-  let q = sb.from("ncm").select("codigo,descricao").limit(15);
-  q = d.length >= 2 && d.length === t.replace(/\D/g, "").length ? q.like("codigo", d + "%") : q.ilike("descricao", `%${t}%`);
-  const { data } = await q; if (seq !== ncmSeq) return;
-  const dl = document.getElementById("listaNcm"); if (dl) dl.innerHTML = (data || []).map(n => `<option value="${n.codigo}">${esc(n.descricao.slice(0, 90))}</option>`).join("");
-  const ex = (data || []).find(n => n.codigo === d), box = document.getElementById("ncmDesc"); if (box) box.textContent = ex ? ex.descricao : "";
+  const box = document.getElementById("ncmDesc");
+  if (d.length < 2 && t.length < 3) { if (box) box.textContent = ""; return; }
+  const { data } = await sb.rpc("buscar_ncm", { p_q: t, p_limite: 20 }); if (seq !== ncmSeq) return;
+  const dl = document.getElementById("listaNcm"); if (dl) dl.innerHTML = (data || []).map(n => `<option value="${n.codigo}">${esc(ncmRotulo(n.descricao).slice(0, 120))}</option>`).join("");
+  const ex = (data || []).find(n => n.codigo === d);
+  if (box) { box.textContent = ex ? "✓ " + ex.descricao : d.length === 8 ? "⚠ NCM não encontrado na tabela oficial vigente." : "";
+    box.style.color = ex ? "#1B5E34" : d.length === 8 ? "#B42318" : ""; }
 }
 async function salvarPerfil(grupo, sub){
   const ncm = soDig($("#pNcm").value), cest = soDig($("#pCest").value);
+  if (/[A-Za-zÀ-ú]/.test($("#pNcm").value)) return toast("No campo NCM, escolha um código da lista (8 números).");
   if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
   if (ncm && !(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
   if (cest && cest.length !== 7) return toast("O CEST precisa ter 7 dígitos.");
