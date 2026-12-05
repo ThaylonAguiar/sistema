@@ -44,6 +44,7 @@ td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
 .enc-t .enc-l td{padding:8px 6px 2px;cursor:text}.enc-t .enc-l td[data-f]:hover{background:#EEF4F9}.enc-t td.enc-v{background:rgba(198,40,40,.08)}
 .enc-t .enc-sub td{font-size:12px;color:var(--suave);padding:0 6px 8px;border-bottom:1px solid var(--borda)}
 .enc-sp{flex:1;border:0;border-radius:4px;background:var(--borda);font-size:9px;line-height:1;padding:0;cursor:pointer}.enc-sp:hover{background:var(--azul,#0B5A8E);color:#fff}
+.doc-aviso{font-size:12px;margin-top:3px;min-height:0}.doc-aviso.err{color:#B42318;font-weight:600}.doc-aviso.ok{color:#1B5E34}
 .etq-it{border:1px solid var(--borda);border-radius:8px;padding:10px}.btn.achou{background:#FFF3B0;border-color:#E0C341}
 .enc-add{display:grid;grid-template-columns:minmax(0,1fr) 92px 120px 48px;gap:8px}
 @media (max-width:600px){.enc-add{grid-template-columns:92px minmax(0,1fr) 48px}.enc-add #encN{grid-column:1/-1}}
@@ -289,7 +290,7 @@ function carregarVenda(){
 function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.venda)); } catch(e){} }
 
 const TELAS = [
-  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["enc","Encomendas"],["clientes","Clientes e distribuidores"],
+  ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["clientes","Clientes e distribuidores"],
   ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas"],["func","Funcionários"],["extras","Extras"]
 ];
 const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
@@ -329,6 +330,7 @@ const gerente = () => S.perfil && S.perfil.papel === "gerente";
 function ir(tela){
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; }
+  if (tela === "enc") tela = "painel";   // Encomendas ficam só no catálogo
   S.tela = tela; fecharAviso(); $("#menu").classList.remove("aberto");
   $("#navItens").innerHTML = TELAS.filter(([k]) => k !== "est" || S.config.controla_estoque).map(([k,l,breve]) =>
     `<button class="it ${k===tela?"on":""}" onclick="ir('${k}')"><span>${l}</span>${breve?'<span class="breve">breve</span>':""}</button>`).join("");
@@ -494,13 +496,15 @@ function telaVenda(){
     <div class="principal">
       <div class="card" id="boxBusca">
         <div class="linha-busca">
-          <div style="flex:3 1 220px"><label class="lbl" for="busca">Código (qualquer marca ou referência)</label>
-            <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340, 0986B00015" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
-          <div style="flex:2 1 170px"><label class="lbl" for="buscaEan">EAN / código de barras</label>
+          <div style="flex:2 1 150px"><label class="lbl" for="busca">Código (marca ou ref.)</label>
+            <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
+          <div style="flex:3 1 190px"><label class="lbl" for="buscaTit">Título / descrição</label>
+            <input id="buscaTit" class="inp" style="margin-top:6px" placeholder="ex.: abraçadeira, solução bateria" autocomplete="off" value="${esc(S.busca.tipo === "titulo" ? S.busca.q : "")}"></div>
+          <div style="flex:2 1 140px"><label class="lbl" for="buscaEan">EAN / código de barras</label>
             <input id="buscaEan" class="inp" style="margin-top:6px" inputmode="numeric" placeholder="bipe ou digite o EAN" autocomplete="off" value="${esc(S.busca.tipo === "ean" ? S.busca.q : "")}"></div>
           <div style="flex:0 0 auto;align-self:flex-end"><button class="btn" onclick="abrirCatalogo()" title="Pesquisa completa do catálogo: título, aplicação, ano, grupo…">🚗 Aplicação / catálogo</button></div>
         </div>
-        <div class="muted" id="contaItens" style="margin:8px 0 2px">Digite um código ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”.</div>
+        <div class="muted" id="contaItens" style="margin:8px 0 2px">Digite um código, parte do título ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”.</div>
         <div id="resultados"></div>
       </div>
       <div id="boxItem" class="oculto"></div>
@@ -512,7 +516,9 @@ function telaVenda(){
     <div class="lateral" id="lateral"></div>
   </div>
   <div id="modalCli"></div><div id="catalogo"></div><div id="modalEan"></div>`;
-  const inp = $("#busca"), ean = $("#buscaEan");
+  const inp = $("#busca"), ean = $("#buscaEan"), tit = $("#buscaTit");
+  tit.addEventListener("input", debounce(() => buscarTitulo(tit.value), 350));
+  tit.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarTitulo(tit.value); } });
   inp.addEventListener("input", debounce(() => buscarCodigo(inp.value), 300));
   inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarCodigo(inp.value); } });
   ean.addEventListener("input", debounce(() => { const v = soDig(ean.value); if (v.length >= 8) buscarEan(v, false); }, 400));
@@ -565,13 +571,27 @@ async function buscarCodigo(q){
   q = q.trim();
   const ci = codigoInterno(q); if (ci) { await buscarInterno(ci, false); return; }
   if (norm(q).length < 2) { novaBusca("codigo", q); renderResultados(); return; }
-  const seq = ++buscaSeq; novaBusca("codigo", q);
+  const seq = ++buscaSeq; novaBusca("codigo", q); const tt = $("#buscaTit"); if (tt) tt.value = "";
   $("#contaItens").textContent = "Buscando…";
   const { data, error } = await sb.rpc("buscar_codigo", { p_q: q, p_limite: 40 });
   if (seq !== buscaSeq) return;
   if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
   const lista = await carregarLista(data.map(r => r.item_id));
   if (seq !== buscaSeq) return;
+  S.busca.lista = lista; renderResultados();
+}
+async function buscarTitulo(q){
+  q = q.trim(); const seq = ++buscaSeq; novaBusca("titulo", q);
+  if (q.replace(/\s/g, "").length < 3) { renderResultados(); return; }
+  const cod = $("#busca"), ean = $("#buscaEan"); if (cod) cod.value = ""; if (ean) ean.value = "";
+  $("#contaItens").textContent = "Buscando…";
+  const { data, error } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: 60 });
+  if (seq !== buscaSeq) return;
+  if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
+  const lista = await carregarLista(data.map(r => r.item_id));
+  if (seq !== buscaSeq) return;
+  // muitos resultados: começam encolhidos, para caber na tela
+  if (lista.length > 6) lista.forEach(it => { S.busca.fechados[it.id] = true; });
   S.busca.lista = lista; renderResultados();
 }
 async function buscarEan(ean, adicionar){
@@ -584,7 +604,7 @@ async function buscarEan(ean, adicionar){
   novaBusca("ean", ean);
   S.busca.lista = await carregarLista([...new Set(ms.map(m => m.item_id))]);
   const eanEl = $("#buscaEan"); if (eanEl) eanEl.value = ean;
-  const cod = $("#busca"); if (cod) cod.value = "";
+  const cod = $("#busca"); if (cod) cod.value = ""; const tt = $("#buscaTit"); if (tt) tt.value = "";
   renderResultados();
   if (adicionar) {
     if (eanEl) { eanEl.value = ""; }
@@ -598,7 +618,7 @@ async function mostrarItemNaBusca(id){
   novaBusca("item", "");
   S.busca.lista = await carregarLista([id]);
   S.item = null; $("#boxItem").classList.add("oculto"); $("#boxBusca").classList.remove("oculto");
-  $("#busca").value = ""; $("#buscaEan").value = "";
+  $("#busca").value = ""; $("#buscaEan").value = ""; if ($("#buscaTit")) $("#buscaTit").value = "";
   renderResultados(); window.scrollTo(0, 0);
 }
 const itensCache = {};
@@ -608,9 +628,10 @@ function vendavel(it){ return it.ativo || it.desativado_em_estoque; }
 function renderResultados(){
   const B = S.busca, L = B.lista;
   const ativos = L.filter(i => i.ativo).length;
-  $("#contaItens").innerHTML = !B.q && B.tipo !== "item" ? "Digite um código ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”." :
+  $("#contaItens").innerHTML = !B.q && B.tipo !== "item" ? "Digite um código, parte do título ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”." :
+    B.tipo === "titulo" && B.q.replace(/\s/g, "").length < 3 ? "Digite ao menos 3 letras do título." :
     B.tipo === "item" ? "Item escolhido no catálogo." :
-    L.length ? `${L.length}${L.length >= 40 ? "+" : ""} item(ns) para “${esc(B.q)}”${L.length > ativos ? ` · ${L.length - ativos} desativado(s) no fim da lista` : ""}.` : `Nada encontrado para “${esc(B.q)}”.`;
+    L.length ? `${L.length}${L.length >= (B.tipo === "titulo" ? 60 : 40) ? "+" : ""} item(ns) para “${esc(B.q)}”${B.tipo === "titulo" && L.length > 6 ? " · clique no título para ver as marcas" : ""}${L.length > ativos ? ` · ${L.length - ativos} desativado(s) no fim da lista` : ""}.` : `Nada encontrado para “${esc(B.q)}”.`;
   const termo = B.tipo === "codigo" ? norm(B.q) : "";
   const contaEst = !!S.config.controla_estoque;
   $("#resultados").innerHTML = L.map(it => {
@@ -630,7 +651,7 @@ function renderResultados(){
         <div class="t" onclick="S.busca.fechados['${it.id}']=${!fechado};renderResultados()" style="cursor:pointer"><b>${!it.ativo && it.desativado_em_estoque ? "📦 " : ""}${esc(it.titulo)}</b>
           <span>Ref. ${esc(it.referencia)}${it.subgrupo ? " · " + esc(it.subgrupo) : it.grupo ? " · " + esc(it.grupo) : ""} · ${ms.length} marca(s)</span></div>
         ${!it.ativo ? `<span class="tag ${it.desativado_em_estoque ? "w" : "d"}">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
-        ${it.ncm && it.csosn && it.cfop_estadual ? "" : '<span class="tag d" title="Falta NCM, CSOSN ou CFOP">fiscal</span>'}
+        ${fiscalCompleto(it) ? "" : '<span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST">fiscal</span>'}
         <button class="btn-ico" onclick="abrirItem('${it.id}')" title="Abrir o item completo" aria-label="Abrir o item completo: ${esc(it.titulo)}">${ICONE_ABRIR}</button>
       </div>
       ${fechado ? "" : ms.length ? `<table class="mt res-marcas">${vis.map(m => linhaMarcaVenda(it, m, termo, contaItem, pode)).join("")}</table>
@@ -1727,11 +1748,52 @@ async function buscarInterno(ci, adicionar){
 }
 
 /* ============================== CLIENTES ============================== */
-function fmtDoc(d){ d = soDig(d); if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"); if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5"); return d || ""; }
+/* CPF e CNPJ (o CNPJ pode ter letras nas 12 primeiras posições desde jul/2026; os 2 últimos são sempre números) */
+function docLimpo(v){ return String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 14); }
+function mascaraDoc(v){
+  const d = docLimpo(v);
+  if (d.length <= 11 && /^\d*$/.test(d)) {   // CPF: 000.000.000-00
+    return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
+  }
+  let o = "";                                    // CNPJ: 00.000.000/0000-00
+  for (let i = 0; i < d.length; i++) { if (i === 2 || i === 5) o += "."; if (i === 8) o += "/"; if (i === 12) o += "-"; o += d[i]; }
+  return o;
+}
+function cpfValido(c){
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const dv = (s * 10) % 11 % 10; if (dv !== Number(c[n])) return false; }
+  return true;
+}
+function cnpjValido(c){
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
+  const val = ch => ch.charCodeAt(0) - 48;      // regra da Receita: código ASCII − 48 (A = 17 … Z = 42)
+  for (const n of [12, 13]) { const pesos = n === 12 ? [5,4,3,2,9,8,7,6,5,4,3,2] : [6,5,4,3,2,9,8,7,6,5,4,3,2];
+    let s = 0; for (let i = 0; i < n; i++) s += val(c[i]) * pesos[i]; const r = s % 11, dv = r < 2 ? 0 : 11 - r; if (dv !== Number(c[n])) return false; }
+  return true;
+}
+// devolve mensagem de erro, ou "" se ok (vazio também é ok)
+function erroDoc(d, soCnpj){
+  if (!d) return "";
+  if (d.length === 11 && /^\d+$/.test(d) && !soCnpj) return cpfValido(d) ? "" : "CPF inválido: confira os números.";
+  if (d.length === 14) return cnpjValido(d) ? "" : "CNPJ inválido: confira os números.";
+  return soCnpj ? "O CNPJ tem 14 caracteres." : "O CPF tem 11 números e o CNPJ tem 14 caracteres.";
+}
+function digitarDoc(el, soCnpj){
+  const pos = el.selectionStart, antes = el.value.length;
+  el.value = mascaraDoc(el.value);
+  try { const n = pos + (el.value.length - antes); el.setSelectionRange(n, n); } catch(e){}
+  const d = docLimpo(el.value), aviso = el.parentElement.querySelector(".doc-aviso") || (() => { const x = document.createElement("div"); x.className = "doc-aviso"; el.insertAdjacentElement("afterend", x); return x; })();
+  const completo = d.length === 14 || (d.length === 11 && /^\d+$/.test(d) && !soCnpj);
+  const err = completo ? erroDoc(d, soCnpj) : "";
+  aviso.textContent = err || (completo ? (d.length === 14 ? "✓ CNPJ válido" : "✓ CPF válido") : "");
+  aviso.className = "doc-aviso " + (err ? "err" : completo ? "ok" : "");
+  el.setAttribute("aria-invalid", err ? "true" : "false");
+}
+function fmtDoc(d){ d = docLimpo(d); return d.length === 11 || d.length === 14 ? mascaraDoc(d) : d; }
 function camposCliente(c){
   return `<div class="grade2">
     <input class="inp" id="cNome" aria-label="Nome ou razão social" placeholder="Nome ou razão social *" value="${esc(c.nome || "")}">
-    <input class="inp" id="cDoc" aria-label="CPF ou CNPJ" placeholder="CPF ou CNPJ" inputmode="numeric" value="${esc(fmtDoc(c.cpf_cnpj))}">
+    <div><input class="inp" id="cDoc" aria-label="CPF ou CNPJ" placeholder="CPF ou CNPJ" maxlength="18" autocomplete="off" value="${esc(fmtDoc(c.cpf_cnpj))}" oninput="digitarDoc(this)"></div>
     <input class="inp" id="cTel" aria-label="Telefone" placeholder="Telefone" inputmode="tel" value="${esc(c.telefone || "")}">
     <select class="inp" id="cTipo" aria-label="Tipo"><option value="balcao">Balcão</option><option value="oficina" ${c.tipo==="oficina"?"selected":""}>Oficina</option><option value="empresa" ${c.tipo==="empresa"?"selected":""}>Empresa</option></select>
     <input class="inp" id="cIe" aria-label="Inscrição estadual" placeholder="Inscrição estadual (empresa)" value="${esc(c.inscricao_estadual || "")}">
@@ -1746,8 +1808,8 @@ function camposCliente(c){
 }
 async function salvarCliente(usarNaVenda, id){
   const nome = $("#cNome").value.trim(); if (!nome) return toast("Informe o nome.");
-  const doc = soDig($("#cDoc").value);
-  if (doc && doc.length !== 11 && doc.length !== 14) return toast("CPF tem 11 dígitos e CNPJ tem 14.");
+  const doc = docLimpo($("#cDoc").value), errDoc = erroDoc(doc);
+  if (errDoc) { $("#cDoc").focus(); return toast(errDoc); }
   const reg = { nome, cpf_cnpj: doc || null, tipo_pessoa: doc.length === 14 ? "J" : "F", telefone: $("#cTel").value.trim() || null, tipo: $("#cTipo").value,
     inscricao_estadual: $("#cIe").value.trim() || null, indicador_ie: $("#cIe").value.trim() ? 1 : 9, email: $("#cEmail").value.trim() || null,
     cep: soDig($("#cCep").value) || null, logradouro: $("#cRua").value.trim() || null, numero: $("#cNum").value.trim() || null,
@@ -1779,7 +1841,7 @@ function telaClientes(){
 async function listarClientes(){
   let r = sb.from("clientes").select("*").eq("ativo", true).order("nome").limit(100);
   const q = S.clientes.q.trim();
-  if (q) { const d = soDig(q); r = d.length >= 3 ? r.or(`cpf_cnpj.ilike.%${d}%,telefone.ilike.%${d}%`) : r.ilike("nome", `%${q}%`); }
+  if (q) { const d = soDig(q), dl = docLimpo(q); r = d.length >= 3 ? r.or(`cpf_cnpj.ilike.%${dl}%,telefone.ilike.%${d}%`) : r.ilike("nome", `%${q}%`); }
   const { data } = await r; S.clientes.lista = data || [];
   $("#listaCli").innerHTML = S.clientes.lista.length ? `<table><tr><th>Cliente</th><th>Tipo</th><th>Crédito</th></tr>${S.clientes.lista.map(c =>
     `<tr style="cursor:pointer;${S.clientes.sel && S.clientes.sel.id===c.id ? "background:#EEF4F9" : ""}" onclick="selCli('${c.id}')"><td><div style="font-weight:600">${esc(c.nome)}</div><div class="muted">${esc(fmtDoc(c.cpf_cnpj))}</div></td><td><span class="tag">${esc(c.tipo || "")}</span></td><td class="num">${brl(c.saldo_credito)}</td></tr>`).join("")}</table>`
@@ -1814,7 +1876,7 @@ async function telaDist(){
   $("#cadCont").innerHTML = `<div class="card">
     <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:12px;align-items:center"><div style="font-weight:600">Distribuidores e fornecedores</div><button class="btn p" onclick="S.dist.novo=!S.dist.novo;telaDist()">${S.dist.novo ? "Cancelar" : "Novo distribuidor"}</button></div>
     ${S.dist.novo ? `<div class="form-cad" style="margin-bottom:12px"><div class="grade2">
-      <input class="inp" id="dNome" placeholder="Nome / razão social *" aria-label="Nome"><input class="inp" id="dCnpj" placeholder="CNPJ" inputmode="numeric" aria-label="CNPJ">
+      <input class="inp" id="dNome" placeholder="Nome / razão social *" aria-label="Nome"><div><input class="inp" id="dCnpj" placeholder="CNPJ" maxlength="18" autocomplete="off" aria-label="CNPJ" oninput="digitarDoc(this, true)"></div>
       <input class="inp" id="dTel" placeholder="Telefone / WhatsApp" aria-label="Telefone"><input class="inp" id="dPrazo" type="number" placeholder="Prazo de pagamento (dias)" aria-label="Prazo"></div>
       <input class="inp" id="dObs" placeholder="Observações (representante, política de troca e garantia)" aria-label="Observações">
       <div><button class="btn p" onclick="salvarDist()">Salvar distribuidor</button></div></div>` : ""}
@@ -1827,7 +1889,8 @@ async function telaDist(){
 }
 async function salvarDist(){
   const nome = $("#dNome").value.trim(); if (!nome) return toast("Informe o nome.");
-  const cnpj = soDig($("#dCnpj").value);
+  const cnpj = docLimpo($("#dCnpj").value), errDoc = erroDoc(cnpj, true);
+  if (errDoc) { $("#dCnpj").focus(); return toast(errDoc); }
   const { error } = await sb.from("fornecedores").insert({ nome, cnpj: cnpj || null, telefone: $("#dTel").value.trim() || null,
     prazo_dias: $("#dPrazo").value ? Number($("#dPrazo").value) : null, observacoes: $("#dObs").value.trim() || null });
   if (error) return toast(error.code === "23505" ? "Já existe um distribuidor com esse CNPJ." : "Não salvou: " + error.message);

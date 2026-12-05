@@ -1,0 +1,3 @@
+-- 014_buscar_titulo (aplicada em 04/12/2026)
+-- sem_acento(text): maiúsculas sem acento
+-- buscar_titulo(p_q, p_limite): todas as palavras no título, sem diferenciar acento; ativos > desativado em estoque > desativados; começa-com primeiro
