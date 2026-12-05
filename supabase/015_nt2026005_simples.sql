@@ -1,0 +1,3 @@
+-- 015_nt2026005_simples (aplicada em 04/12/2026)
+-- config: tp_regime_ibscbs smallint, cativsn char(2), ncm_versao text
+-- itens/perfis_fiscais: cativsn char(2); aplicar_perfis_fiscais() copia cativsn
