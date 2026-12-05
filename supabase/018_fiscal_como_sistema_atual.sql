@@ -1,0 +1,1 @@
+-- 018_fiscal_como_sistema_atual (05/12/2026): perfis_titulo.csosn (vazio = config.csosn_padrao '102'); sem coluna st; config.ipi_cst '53', ipi_cenq '999'; pis/cofins 99; CFOP 5102/6102 (500 → 5405/6404)
