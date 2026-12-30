@@ -914,13 +914,14 @@ async function salvarMarca(id, campo, v){
 }
 
 function formFiscal(it){
+  setTimeout(() => { const n = $("#fNcm"); if (n && n.value) carregarCest(n.value); }, 0);
   const op = (v, l, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`;
   return `<div class="fiscal">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">Dados fiscais do item <span class="muted" style="font-weight:400">(valem para todas as marcas)</span></div>
       ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo de peça (Extras › Dados fiscais)</span>`}</div>
     <div class="grade2">
       <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" maxlength="80" autocomplete="off" placeholder="código ou descrição" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
-      <label>CEST (só com ST)<input class="inp" id="fCest" inputmode="numeric" maxlength="9" value="${esc(it.cest || "")}"></label>
+      <label>CEST (conforme o NCM)${campoCest("fCest", it.cest)}</label>
       <label>CSOSN<select class="inp" id="fCsosn">${op("","—",it.csosn)}${op("102","102 · sem permissão de crédito",it.csosn)}${op("500","500 · ICMS-ST já recolhido",it.csosn)}${op("101","101",it.csosn)}${op("103","103",it.csosn)}${op("300","300 · imune",it.csosn)}${op("400","400 · não tributada",it.csosn)}${op("900","900 · outros",it.csosn)}</select></label>
       <label>CFOP dentro de GO<select class="inp" id="fCfop">${op("","—",it.cfop_estadual)}${op("5102","5102 · venda normal",it.cfop_estadual)}${op("5405","5405 · venda com ST",it.cfop_estadual)}</select></label>
       <label>CFOP fora de GO<select class="inp" id="fCfop6">${op("","—",it.cfop_interestadual)}${op("6102","6102",it.cfop_interestadual)}${op("6403","6403",it.cfop_interestadual)}${op("6404","6404",it.cfop_interestadual)}</select></label>
@@ -2061,12 +2062,12 @@ function formTipo(t, p){
     <div style="font-weight:600">${esc(t.tipo)} <span class="muted" style="font-weight:400">· ${t.itens} item(ns)</span></div>
     <div class="grade2">
       <label>NCM<input class="inp" id="tNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: amortecedor)"></label>
-      <label>CEST (se o NCM tiver)<input class="inp" id="tCest" inputmode="numeric" maxlength="9" value="${esc(p.cest ? fmtCest(p.cest) : "")}" placeholder="conforme o NCM (vazio se não tiver)" oninput="this.value=fmtCest(this.value)"></label>
+      <label>CEST (conforme o NCM)${campoCest("tCest", p.cest)}</label>
       <label>Operação (CSOSN)<select class="inp" id="tCs">${op("", "Padrão da loja (" + (S.config.csosn_padrao || "102") + ")", p.csosn || "")}${["101","102","103","300","400","500","900"].filter(v => v !== (S.config.csosn_padrao || "102")).map(v => op(v, v, p.csosn || "")).join("")}</select></label>
       <label>Origem<select class="inp" id="tOrig">${op(0,"0 · Nacional",p.origem)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
       <label>Unidade<input class="inp" id="tUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
     </div>
-    <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
+    <div id="ncmDesc" class="muted" style="font-size:12px"></div><div id="cestDica" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarTipo(${esc(JSON.stringify(t.tipo))})">Salvar e aplicar nos itens</button>
       <span class="muted">Vale para até ${t.itens - Number(t.proprios || 0)} item(ns) deste tipo. O CFOP sai da operação (102 → 5102/6102).</span></div>
   </div>`;
@@ -2074,6 +2075,35 @@ function formTipo(t, p){
 let ncmSeq = 0;
 // "Posição › Subposição › Item": na lista aparece primeiro o item (a parte específica)
 const ncmRotulo = d => { const p = String(d || "").split(" › "); return p.length > 1 ? p[p.length - 1] + " — " + p[0] : p[0]; };
+/* CEST: as opções vêm da tabela do Convênio ICMS 142/2018 conforme o NCM */
+function campoCest(id, atual){
+  atual = soDig(atual || "");
+  return `<select class="inp cest-campo" id="${id}" data-atual="${atual}" onchange="dicaCest(this)"><option value="${atual}">${atual ? fmtCest(atual) : "— escolha o NCM primeiro —"}</option></select>`;
+}
+function dicaCest(el){
+  const box = document.getElementById("cestDica") || (() => { const d = document.createElement("div"); d.id = "cestDica"; d.className = "muted"; d.style.fontSize = "12px"; const n = document.getElementById("ncmDesc"); if (n) n.insertAdjacentElement("afterend", d); return d; })();
+  const o = el.selectedOptions[0]; box.textContent = o && o.dataset.desc ? "CEST " + fmtCest(o.value) + ": " + o.dataset.desc : "";
+}
+let cestSeq = 0;
+async function carregarCest(ncm){
+  const el = document.querySelector(".cest-campo"); if (!el) return;
+  const d = soDig(ncm), seq = ++cestSeq, escolhido = el.value || "", salvo = el.dataset.atual || "";
+  if (d.length !== 8) return;
+  if (S.cestTotal === undefined) { const { count } = await sb.from("cest_ncm").select("cest", { count: "exact", head: true }); S.cestTotal = count || 0; }
+  const { data, error } = await sb.rpc("cest_do_ncm", { p_ncm: d }); if (seq !== cestSeq) return;
+  if (error || !S.cestTotal) { el.outerHTML = `<input class="inp cest-campo" id="${el.id}" inputmode="numeric" maxlength="9" value="${fmtCest(atual)}" oninput="this.value=fmtCest(this.value)">`; return; }
+  const L = data || [];
+  // mantém a escolha se ainda vale para o NCM; senão, o CEST gravado (com aviso se não for deste NCM)
+  const atual = L.some(c => c.cest === escolhido) ? escolhido : salvo, tem = L.some(c => c.cest === atual);
+  let h = "";
+  if (!L.length) h = `<option value="">Este NCM não tem CEST</option>` + (atual ? `<option value="${atual}" selected>${fmtCest(atual)} (salvo antes; não é deste NCM)</option>` : "");
+  else {
+    h = `<option value="">${L.length > 1 ? "— escolha o CEST —" : "Sem CEST"}</option>`;
+    if (atual && !tem) h += `<option value="${atual}" selected>${fmtCest(atual)} (salvo antes; não é deste NCM)</option>`;
+    h += L.map(c => `<option value="${c.cest}" data-desc="${esc(c.descricao)}" ${c.cest === atual || (!atual && L.length === 1) ? "selected" : ""}>${fmtCest(c.cest)} · ${esc(c.descricao.slice(0, 70))}${c.descricao.length > 70 ? "…" : ""}</option>`).join("");
+  }
+  el.innerHTML = h; dicaCest(el);
+}
 async function sugerirNcm(v){
   const d = soDig(v), t = String(v).trim(), seq = ++ncmSeq;
   const box = document.getElementById("ncmDesc");
@@ -2081,6 +2111,7 @@ async function sugerirNcm(v){
   const { data } = await sb.rpc("buscar_ncm", { p_q: t, p_limite: 20 }); if (seq !== ncmSeq) return;
   const dl = document.getElementById("listaNcm"); if (dl) dl.innerHTML = (data || []).map(n => `<option value="${n.codigo}">${esc(ncmRotulo(n.descricao).slice(0, 120))}</option>`).join("");
   const ex = (data || []).find(n => n.codigo === d);
+  if (d.length === 8) carregarCest(d);
   if (box) { box.textContent = ex ? "✓ " + ex.descricao : d.length === 8 ? "⚠ NCM não encontrado na tabela oficial vigente." : "";
     box.style.color = ex ? "#1B5E34" : d.length === 8 ? "#B42318" : ""; }
 }

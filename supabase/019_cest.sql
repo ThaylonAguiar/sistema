@@ -1,0 +1,1 @@
+-- 019_cest (29/12/2026): cest_ncm(cest, ncm prefixo, descricao) + cest_do_ncm(p_ncm); config.cest_versao
