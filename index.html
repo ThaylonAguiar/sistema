@@ -1883,6 +1883,50 @@ async function catLerBackup(arquivo, passo){
     origem: "Backup de " + (j.gerado ? new Date(j.gerado).toLocaleString("pt-BR") : arquivo.name) };
 }
 // um item do catálogo → formato do sistema
+// separa a parte "EAN:" da descrição: cada EAN com o texto que vem antes dele na linha.
+// "TSA: T1: 789… / CÓD 02 T2: 789…" vira dois EANs; o 2º herda a marca do 1º.
+function catEans(d){
+  const L = String(d || "").split(/\r?\n/), out = [];
+  let dentro = false;
+  for (const bruta of L) {
+    const l = bruta.trim();
+    if (/^EANS?\s*:?\s*$/i.test(l)) { dentro = true; continue; }
+    if (!dentro) continue;
+    if (!l || (/:\s*$/.test(l) && !/\d{8,14}/.test(l))) { dentro = false; continue; }
+    const re = /(^|[^\d])(\d{8,14})(?=$|[^\d])/g; let m, ini = 0, prim = "";
+    while ((m = re.exec(l))) {
+      const seg = l.slice(ini, m.index + m[1].length).replace(/^[\s\/\-,;|]+/, "").replace(/[\s:\-]+$/, "").trim();
+      out.push({ seg, ean: m[2], herda: prim }); if (!prim) prim = seg; ini = m.index + m[0].length;
+    }
+  }
+  return out;
+}
+// acha a marca/código de um EAN. Código igual em duas marcas (ex.: YMAX e MAGNETI MARELLI) só casa se a marca estiver escrita.
+function catAcharMarca(seg, herda, marcas){
+  const cpt = t => catNorm(t).replace(/[^A-Z0-9]/g, "");
+  const S = String(seg || "").toUpperCase(), nomes = [...new Set(marcas.map(m => m.m))].sort((a, b) => b.length - a.length);
+  const temNome = t => nomes.find(n => t === n || t.startsWith(n + ":") || t.startsWith(n + " "));
+  let marca = temNome(S), resto = marca ? S.slice(marca.length).replace(/^[\s:\-]+/, "") : S;
+  if (!marca && herda) { const h = String(herda).toUpperCase(); marca = temNome(h) || (h.split(":")[0].trim() && !/\d/.test(h.split(":")[0]) ? h.split(":")[0].trim() : ""); }
+  const toks = new Set(resto.split(/[\s:\/,;|]+/).map(cpt).filter(Boolean)); toks.add(cpt(resto.split(":").pop()));
+  const casaCod = m => { if (!m.c) return false; const c = cpt(m.c); return toks.has(c) || m.c.split(/\s*[\/,;]\s*/).some(z => toks.has(cpt(z))); };
+  if (marca) {
+    const daMarca = marcas.filter(m => m.m === marca), porCod = daMarca.filter(casaCod);
+    if (porCod.length === 1) return { marca: porCod[0] };
+    const codTxt = resto.split(":").map(z => z.trim()).filter(Boolean).pop() || "";
+    if (!porCod.length && codTxt && /\d/.test(codTxt)) { const n = { m: marca, c: codTxt, gtins: [], obs: "" }; marcas.push(n); return { marca: n }; }
+    if (daMarca.length === 1) return { marca: daMarca[0] };
+    if (!daMarca.length) { const n = { m: marca, c: "", gtins: [], obs: "" }; marcas.push(n); return { marca: n }; }
+    return { motivo: "EAN sem código (a marca tem mais de um código; escreva MARCA: CÓDIGO: EAN no catálogo)" };
+  }
+  if (!S) return marcas.length === 1 ? { marca: marcas[0] } : { motivo: "EAN sem marca no catálogo" };
+  const porCod = marcas.filter(casaCod);
+  if (porCod.length === 1) return { marca: porCod[0] };
+  if (porCod.length > 1) return { motivo: "Código em mais de uma marca (" + [...new Set(porCod.map(m => m.m))].join(", ") + "); escreva MARCA: CÓDIGO: EAN no catálogo" };
+  const so = S.split(":")[0].trim();
+  if (so && !/\d/.test(so)) { const n = { m: so, c: S.split(":").slice(1).join(":").trim(), gtins: [], obs: "" }; marcas.push(n); return { marca: n }; }
+  return { motivo: "EAN sem marca no catálogo" };
+}
 function catConverter(x, off, img, refCnt){
   const a = catParse({ id: x.id, t: x.t, r: x.r, d: x.d || "" });
   const o = off[x.id];
@@ -1898,22 +1942,15 @@ function catConverter(x, off, img, refCnt){
   });
   if (!a.cods.length && !marcas.length) { /* item sem códigos */ }
   const cpt = s => catNorm(s).replace(/[^A-Z0-9]/g, ""), notasExtra = [];
-  a.eans.forEach(([br, ean]) => {
-    if (!/^(\d{8}|\d{12,14})$/.test(ean)) { notasExtra.push("EAN fora do formato (corrigir no catálogo): " + (br ? br + ": " : "") + ean); return; }
-    // formatos do catálogo: "MARCA: CÓDIGO: EAN", "CÓDIGO: EAN", "MARCA: EAN" ou só o EAN
-    const partes = String(br || "").split(/\s*:\s*/).map(z => z.trim()).filter(Boolean);
-    let alvo = null;
-    if (partes.length >= 2) {
-      const mb = partes[0].toUpperCase(), cbTxt = partes.slice(1).join(":"), cb = cpt(cbTxt);
-      alvo = marcas.find(mm => mm.m === mb && cpt(mm.c) === cb) || marcas.find(mm => cb && cpt(mm.c) === cb);
-      if (!alvo && mb && !/^\d+$/.test(mb)) { alvo = { m: mb, c: cbTxt, gtins: [], obs: "" }; marcas.push(alvo); }
-    } else if (partes.length === 1) {
-      const b = partes[0].toUpperCase(), bc = cpt(b);
-      alvo = marcas.find(mm => bc && cpt(mm.c) === bc) || marcas.find(mm => mm.m === b && !mm.gtins.length) || marcas.find(mm => mm.m === b);
-      if (!alvo && !/\d/.test(b)) { alvo = { m: b, c: "", gtins: [], obs: "" }; marcas.push(alvo); }
-    } else if (marcas.length === 1) alvo = marcas[0];
-    if (alvo) { if (!alvo.gtins.includes(ean)) alvo.gtins.push(ean); }
-    else notasExtra.push("EAN sem marca no catálogo: " + (br ? br + ": " : "") + ean);
+  // EANs: lê a parte "EAN:" linha a linha (aceita os formatos antigos e o atual) e completa com o que o leitor do catálogo achou
+  const eansLidos = catEans(x.d);
+  a.eans.forEach(([br, ean]) => { if (!eansLidos.some(q => q.ean === ean)) eansLidos.push({ seg: br || "", ean, herda: "" }); });
+  eansLidos.forEach(({ seg, ean, herda }) => {
+    const txt = (seg ? seg + ": " : "") + ean;
+    if (!/^(\d{8}|\d{12,14})$/.test(ean)) { notasExtra.push("EAN fora do formato (corrigir no catálogo): " + txt); return; }
+    const r = catAcharMarca(seg, herda, marcas);
+    if (r.marca) { if (!r.marca.gtins.includes(ean)) r.marca.gtins.push(ean); }
+    else notasExtra.push((r.motivo || "EAN sem marca no catálogo") + ": " + txt);
   });
   const aplic = a.apps.map(p => ({ ma: p.ma || "", mo: p.mo || "", ini: p.de ? String(p.de) : "", fim: p.at && p.at !== 9999 ? String(p.at) : "", ob: p.ob || "",
     txt: [p.mo, p.de ? p.de + " > " + (p.at && p.at !== 9999 ? p.at : "…") : ""].filter(Boolean).join(" ") }));
@@ -2070,8 +2107,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 28;
+const VERSAO = 29;
 const VERSOES = [
+  [29, "30/12/2026", "Leitura dos EANs do catálogo nos formatos antigos (MARCA: EAN e MARCA: CÓD 1: EAN / CÓD 2: EAN na mesma linha). Código igual em duas marcas (ex.: YMAX e MAGNETI MARELLI) não é adivinhado: o EAN só vai para a marca se ela estiver escrita (MARCA: CÓDIGO: EAN); senão fica nas observações do item."],
   [28, "30/12/2026", "EAN nos dois sentidos: o catálogo manda EANs para o sistema e o sistema adiciona no catálogo os EANs cadastrados aqui (só acrescenta). EAN corrigido ou apagado no sistema não volta. Vários EANs por marca (o leitor reconhece todos). Lê o formato MARCA: CÓDIGO: EAN. Aviso no menu quando o catálogo muda."],
   [27, "30/12/2026", "Venda: até 3 fotos em miniatura em cada item (clique para ver todas). Campo Título antes do Código."],
   [26, "30/12/2026", "CEST: quando a tabela de CEST ainda não foi importada, o campo vira texto para digitar (antes travava em \"escolha o NCM primeiro\")."],
