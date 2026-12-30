@@ -105,6 +105,13 @@ tr.achou td{background:#FFF8E1}
 /* resultados com marcas */
 .res{border:1px solid var(--borda);border-radius:10px;padding:12px 14px;margin-top:10px;background:#fff}
 .res-cab{display:flex;gap:10px;align-items:center}
+.thumbs{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.thumbs .th{width:52px;height:52px;border:1px solid var(--borda);border-radius:8px;background:#fff;padding:2px;cursor:zoom-in;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.thumbs .th img{max-width:100%;max-height:100%;object-fit:contain}
+.thumbs .th img:not([src]){width:18px;height:18px;opacity:.25;background:var(--borda);border-radius:4px}
+.thumbs .th.sem{background:#F4F6F8}.thumbs .th.mais{font-weight:700;color:var(--suave);font-size:14px;cursor:pointer}
+@media (max-width:600px){.thumbs .th{width:40px;height:40px}.thumbs .th:nth-child(n+2):not(.mais){display:none}}
+
 .res-cab .t{flex:1;min-width:0}
 .res-cab .t b{display:block;font-weight:600;font-size:15px}
 .res-cab .t span{display:block;font-size:12px;color:var(--suave);margin-top:2px}
@@ -500,10 +507,10 @@ function telaVenda(){
     <div class="principal">
       <div class="card" id="boxBusca">
         <div class="linha-busca">
-          <div style="flex:2 1 150px"><label class="lbl" for="busca">Código (marca ou ref.)</label>
-            <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
           <div style="flex:3 1 190px"><label class="lbl" for="buscaTit">Título / descrição</label>
             <input id="buscaTit" class="inp" style="margin-top:6px" placeholder="ex.: abraçadeira, solução bateria" autocomplete="off" value="${esc(S.busca.tipo === "titulo" ? S.busca.q : "")}"></div>
+          <div style="flex:2 1 150px"><label class="lbl" for="busca">Código (marca ou ref.)</label>
+            <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
           <div style="flex:2 1 140px"><label class="lbl" for="buscaEan">EAN / código de barras</label>
             <input id="buscaEan" class="inp" style="margin-top:6px" inputmode="numeric" placeholder="bipe ou digite o EAN" autocomplete="off" value="${esc(S.busca.tipo === "ean" ? S.busca.q : "")}"></div>
           <div style="flex:0 0 auto;align-self:flex-end"><button class="btn" onclick="abrirCatalogo()" title="Pesquisa completa do catálogo: título, aplicação, ano, grupo…">🚗 Aplicação / catálogo</button></div>
@@ -559,7 +566,7 @@ document.addEventListener("keydown", e => {
 
 let buscaSeq = 0;
 const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao";
-const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id)`;
+const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
 async function carregarLista(ids){
   if (!ids.length) return [];
   const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
@@ -656,6 +663,7 @@ function renderResultados(){
           <span>Ref. ${esc(it.referencia)}${it.subgrupo ? " · " + esc(it.subgrupo) : it.grupo ? " · " + esc(it.grupo) : ""} · ${ms.length} marca(s)</span></div>
         ${!it.ativo ? `<span class="tag ${it.desativado_em_estoque ? "w" : "d"}">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
         ${fiscalCompleto(it) ? "" : '<span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST">fiscal</span>'}
+        ${miniaturas(it)}
         <button class="btn-ico" onclick="abrirItem('${it.id}')" title="Abrir o item completo" aria-label="Abrir o item completo: ${esc(it.titulo)}">${ICONE_ABRIR}</button>
       </div>
       ${fechado ? "" : ms.length ? `<table class="mt res-marcas">${vis.map(m => linhaMarcaVenda(it, m, termo, contaItem, pode)).join("")}</table>
@@ -663,6 +671,7 @@ function renderResultados(){
         : `<div class="muted" style="padding:6px 2px">Nenhuma marca ativa para venda. Abra o item (ícone ao lado) para ativar.</div>`}
     </div>`;
   }).join("");
+  carregarMiniaturas();
 }
 function linhaMarcaVenda(it, m, termo, contaItem, pode){
   const q = S.qtdMarca[m.id] || 1, est = Number(m.estoque_prateleira || 0);
@@ -1999,8 +2008,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 26;
+const VERSAO = 27;
 const VERSOES = [
+  [27, "30/12/2026", "Venda: até 3 fotos em miniatura em cada item (clique para ver todas). Campo Título antes do Código."],
   [26, "30/12/2026", "CEST: quando a tabela de CEST ainda não foi importada, o campo vira texto para digitar (antes travava em \"escolha o NCM primeiro\")."],
   [25, "30/12/2026", "EAN fora do padrão marcado no carrinho e lista \"Antes de emitir, corrija\" (a emissão não vai sair com EAN quebrado). Atualizar do catálogo: relacionados corrigidos e comparados na prévia."],
   [24, "30/12/2026", "Número da versão no menu, aviso de versão nova e esta lista. Atualizar do catálogo: EAN fora do formato não trava mais (vai para as observações do item)."],
@@ -2534,6 +2544,22 @@ async function mostrarFoto(box){
 function trocaFoto(b, d){ const box = b.closest(".foto"), n = JSON.parse(box.dataset.fotos).length; box.dataset.i = (Number(box.dataset.i) + d + n) % n; mostrarFoto(box); }
 const LB = { lista: [], i: 0 };
 function ampliarFoto(box){ LB.lista = JSON.parse(box.dataset.fotos || "[]"); LB.i = Number(box.dataset.i) || 0; $("#lightbox").classList.remove("oculto"); mostrarLB(); }
+/* miniaturas na busca da venda: até 3; ao clicar, abre todas */
+function fotosDoItem(it){ return (it.item_fotos || []).slice().sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)).map(f => f.drive_id).filter(Boolean); }
+function miniaturas(it){
+  const L = fotosDoItem(it); if (!L.length) return "";
+  const k = esc(JSON.stringify(L));
+  return `<div class="thumbs" data-fotos='${k}'>${L.slice(0, 3).map((id, i) => `<button class="th" title="Ver foto${L.length > 1 ? "s (" + L.length + ")" : ""}" aria-label="Ver foto ${i + 1} de ${L.length}" onclick="abrirFotos(this.parentElement, ${i})"><img data-foto="${esc(id)}" alt=""></button>`).join("")}${L.length > 3 ? `<button class="th mais" onclick="abrirFotos(this.parentElement, 3)" aria-label="Ver as outras ${L.length - 3} fotos">+${L.length - 3}</button>` : ""}</div>`;
+}
+function abrirFotos(box, i){ LB.lista = JSON.parse(box.dataset.fotos || "[]"); LB.i = i || 0; $("#lightbox").classList.remove("oculto"); mostrarLB(); }
+let obsFotos = null;
+function carregarMiniaturas(){
+  const imgs = document.querySelectorAll(".thumbs img[data-foto]:not([data-ok])"); if (!imgs.length) return;
+  const carrega = async img => { img.dataset.ok = "1"; const u = await baixarFoto(img.dataset.foto); if (u) img.src = u; else img.closest(".th").classList.add("sem"); };
+  if (!("IntersectionObserver" in window)) { imgs.forEach(carrega); return; }
+  if (!obsFotos) obsFotos = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obsFotos.unobserve(e.target); carrega(e.target); } }), { rootMargin: "200px" });
+  imgs.forEach(img => obsFotos.observe(img));
+}
 async function mostrarLB(){
   const u = await baixarFoto(LB.lista[LB.i]);
   $("#lbImg").src = u || ""; $("#lbConta").textContent = LB.lista.length > 1 ? `${LB.i + 1} de ${LB.lista.length}` : "";
