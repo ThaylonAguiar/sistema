@@ -1957,35 +1957,46 @@ function catConverter(x, off, img, refCnt){
   return { cid: x.id, t: x.t || "", r: x.r || "", g: x.g === "" ? "SEM GRUPO" : x.g, sg: x.sg || "", e: x.e || "", d: x.d || "",
     obs: [...a.notes, ...notasExtra].join("\n"), ativo: !desligado, est: !!(o && o.est), marcas, aplic, fotos: fotos.slice() };
 }
-// acrescenta uma linha "MARCA: CÓDIGO: EAN" na parte EAN da descrição (cria a parte se não existir). Só acrescenta.
-function eanNaDescricao(d, marca, codigo, gtin){
-  d = String(d || ""); if (d.includes(gtin)) return d;
-  const linha = `${marca}${codigo ? ": " + codigo : ""}: ${gtin}`, L = d.split(/\r?\n/);
-  const h = L.findIndex(l => /^\s*EANS?\b/i.test(l));
-  if (h < 0) return d.replace(/\s+$/, "") + "\n\nEAN:\n" + linha;
-  let fim = h; for (let k = h + 1; k < L.length; k++) { if (/\d{8,14}\s*$/.test(L[k].trim()) && L[k].trim()) fim = k; else break; }
-  L.splice(fim + 1, 0, linha); return L.join("\n");
+async function contarEansExportar(){
+  const el = document.getElementById("eansExpInfo"); if (!el) return;
+  const { data, error } = await sb.rpc("sinc_eans_sistema");
+  el.textContent = error ? "" : ((data || []).filter(e => !e.enviado).length + " EAN(s) do sistema ainda não confirmados no catálogo");
 }
-// envia ao catálogo (Drive) os EANs cadastrados no sistema. Lê a versão mais nova, acrescenta e salva no mesmo passo.
-async function enviarEansCatalogo(cat, lista){
-  if (!lista.length) return [];
-  const t = await tokenGoogle();
-  const atual = ((await (await gdrive(t, `files/${cat.drive.arquivo}?alt=media`)).json()) || {});
-  const dados = atual.data || {}; dados.items = dados.items || {};
-  const feitos = [];
-  for (const e of lista) {
-    const ov = dados.items[e.cid], base = cat.drive.base[e.cid];
-    if (ov && ov.del) continue;
-    const it = ov ? { ...ov } : base ? { ...base } : null; if (!it) continue;
-    const nd = eanNaDescricao(it.d, e.marca, e.codigo, e.gtin);
-    if (nd !== it.d) { it.d = nd; dados.items[e.cid] = it; }
-    feitos.push(e);
-  }
-  if (!feitos.length) return [];
-  const r = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${cat.drive.arquivo}?uploadType=media&fields=version`, {
-    method: "PATCH", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ rev: Date.now(), data: dados }) });
-  if (!r.ok) throw new Error("Não consegui salvar os EANs no catálogo (Google Drive " + r.status + ").");
-  return feitos.map(e => ({ ...e, d: dados.items[e.cid].d }));
+async function exportarEans(){
+  const res = $("#eansExpRes"); res.innerHTML = `<div class="msg">Montando o lote…</div>`;
+  try {
+    const { data, error } = await sb.rpc("sinc_eans_sistema"); if (error) throw error;
+    const pend = (data || []).filter(e => !e.enviado);
+    if (!pend.length) { res.innerHTML = `<div class="msg">Nenhum EAN novo para exportar: tudo que foi cadastrado aqui já está no catálogo.</div>`; return; }
+    const cids = [...new Set(pend.map(e => e.cid))], itens = {};
+    for (let k = 0; k < cids.length; k += 200) {
+      const { data: d2, error: e2 } = await sb.from("itens").select("catalogo_id,referencia,referencia_norm,titulo").in("catalogo_id", cids.slice(k, k + 200)); if (e2) throw e2;
+      (d2 || []).forEach(it => itens[it.catalogo_id] = it);
+    }
+    // referência repetida no catálogo: o lote poderia cair no item errado, então fica de fora
+    const norms = [...new Set(Object.values(itens).map(it => it.referencia_norm).filter(Boolean))], cont = {};
+    for (let k = 0; k < norms.length; k += 200) {
+      const { data: d3 } = await sb.from("itens").select("referencia_norm").not("catalogo_id", "is", null).in("referencia_norm", norms.slice(k, k + 200));
+      (d3 || []).forEach(r => cont[r.referencia_norm] = (cont[r.referencia_norm] || 0) + 1);
+    }
+    const lote = [], fora = [];
+    cids.forEach(cid => {
+      const it = itens[cid], L = pend.filter(e => e.cid === cid);
+      const linhas = [...new Set(L.map(e => `${e.marca}${e.codigo ? ": " + e.codigo : ""}: ${e.gtin}`))];
+      if (!it || !String(it.referencia || "").trim()) return fora.push(`${cid}: item sem referência (${linhas.join(" · ")})`);
+      if ((cont[it.referencia_norm] || 0) > 1) return fora.push(`${cid} ${it.referencia}: referência repetida em mais de um item do catálogo (${linhas.join(" · ")})`);
+      lote.push({ titulo: it.titulo, referencia: it.referencia, descricao: "EAN:\n" + linhas.join("\n") });
+    });
+    if (!lote.length) { res.innerHTML = `<div class="msg">Nenhum item pôde ir no lote.</div><ul>${fora.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`; return; }
+    if (!window.JSZip) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("Não consegui carregar o gerador de .zip.")); document.head.appendChild(sc); });
+    const hoje = new Date(), dt = hoje.toISOString().slice(0, 10), nEans = lote.reduce((a, x) => a + x.descricao.split("\n").length - 1, 0);
+    const z = new JSZip();
+    z.file("lote.json", JSON.stringify({ modo: "mesclar", origem: "sistema-menor-preco", gerado: hoje.toISOString(), itens: lote }, null, 1));
+    z.file("LEIA-ME.txt", `Lote de EANs cadastrados no sistema (${dt}).\n${lote.length} itens, ${nEans} EANs.\n\nNo catálogo: Importar lote (.zip) > Mesclar tudo > aba Mesclar > conferir > importar.\nNão use SUBSTITUIR em Códigos.\nCada item só leva a parte EAN:, no formato MARCA: CÓDIGO: EAN.\n`);
+    const blob = await z.generateAsync({ type: "blob" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `lote_eans_sistema_${dt}_${nEans}.zip`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    res.innerHTML = `<div class="msg">✓ Lote baixado: ${lote.length} itens, ${nEans} EAN(s). Importe no catálogo com <b>Mesclar</b>.</div>` + (fora.length ? `<div class="msg" style="border-color:#E8D3A8;background:#FFF7E6;font-size:13px">Ficaram de fora (cadastre direto no catálogo):<ul style="margin:4px 0 0 18px">${fora.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>` : "");
+  } catch(e) { res.innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))}</div>`; }
 }
 async function sha256(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, "0")).join(""); }
 function catAssinatura(p){ return [p.t, p.r, p.g === "" ? "" : p.g, p.sg, p.e, p.d, p.ativo ? "1" : "0", p.est ? "1" : "0", p.fotos.join(",")].join("\x1f"); }
@@ -1993,7 +2004,14 @@ function catAssinatura(p){ return [p.t, p.r, p.g === "" ? "" : p.g, p.sg, p.e, p
 /* ---------- tela ---------- */
 function extrasCatalogo(){
   const c = S.config.catalogo_sinc;
-  $("#extrasCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px">
+  setTimeout(contarEansExportar, 0);
+  $("#extrasCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:8px">
+    <div style="font-weight:700;font-size:17px">Exportar EANs para o catálogo</div>
+    <div class="muted">O sistema não grava nada no catálogo. Este botão gera um <b>lote .zip</b> só com os EANs cadastrados aqui que ainda não estão no catálogo. No catálogo: <b>Importar lote (.zip)</b> → <b>Mesclar tudo</b> → aba <b>Mesclar</b> (mesma referência) → conferir e importar. Depois, rode "Atualizar do catálogo" aqui para o sistema ver que os EANs chegaram.</div>
+    <div class="muted" style="font-size:12px">O lote leva só a parte "EAN:" de cada item, no formato MARCA: CÓDIGO: EAN. Com MESCLAR o catálogo só acrescenta as linhas que faltam; não use SUBSTITUIR nos códigos (trocaria a parte EAN inteira do item).</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="exportarEans()">⬇ Exportar EANs (lote .zip)</button><span id="eansExpInfo" class="muted"></span></div>
+    <div id="eansExpRes"></div>
+  </div>` + `<div class="card" style="display:flex;flex-direction:column;gap:10px">
     <div style="font-weight:700;font-size:17px">Atualizar do catálogo</div>
     <div class="muted">O catálogo continua separado e <b>não é alterado</b>: o sistema só lê os dados dele e traz para cá o que mudou.</div>
     <div class="grade2" style="font-size:14px">
@@ -2046,8 +2064,7 @@ async function sincVerificar(fonte, arquivo){
 }
 function sincPrevia(){
   const s = S.sinc, lista = (L, n = 12) => L.length ? `<ul style="margin:4px 0 0 18px;font-size:13px">${L.slice(0, n).map(p => `<li>${esc(p.cid)}${p.t ? " · " + esc(p.t) : ""}</li>`).join("")}${L.length > n ? `<li class="muted">e mais ${L.length - n}…</li>` : ""}</ul>` : "";
-  const podeEnviar = s.fonte === "drive" && s.eansEnviar.length;
-  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length && !s.relMudou && !podeEnviar && !s.eansJa.length;
+  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length && !s.relMudou && !s.eansJa.length;
   $("#sincCont").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borda);padding-top:12px">
     <div class="muted">${esc(s.cat.origem)} · ${s.cat.itens.length.toLocaleString("pt-BR")} itens no catálogo · ${s.cat.rel.length} relacionados</div>
     ${nada ? `<div class="msg">✓ O sistema já está igual ao catálogo. Nada para atualizar.</div>` : `
@@ -2058,8 +2075,7 @@ function sincPrevia(){
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.desat.length}</b> vão ficar <b>desativados</b> · <b style="font-size:22px">${s.ativ.length}</b> vão ficar <b>ativos</b>
         <div class="muted" style="font-size:12px">Segue o catálogo: título com "~" conta como desativado, a não ser que tenha sido ativado no catálogo.</div>${lista(s.desat, 6)}</div>
     </div>
-    ${s.eansEnviar.length ? `<div class="msg" style="font-size:13px">${s.fonte === "drive" ? `<b>${s.eansEnviar.length} EAN(s) cadastrados no sistema vão ser adicionados no catálogo</b> (só acrescenta, não muda nem apaga nada lá):` : `${s.eansEnviar.length} EAN(s) do sistema ainda não estão no catálogo. Para enviar, use "Verificar mudanças no catálogo" (pelo Google Drive), não o backup.`}
-      <ul style="margin:4px 0 0 18px">${s.eansEnviar.slice(0, 8).map(e => `<li>${esc(e.cid)} · ${esc(e.marca)}${e.codigo ? " " + esc(e.codigo) : ""}: ${esc(e.gtin)}</li>`).join("")}${s.eansEnviar.length > 8 ? `<li>e mais ${s.eansEnviar.length - 8}…</li>` : ""}</ul></div>` : ""}
+    ${s.eansEnviar.length ? `<div class="muted">${s.eansEnviar.length} EAN(s) cadastrados no sistema ainda não estão no catálogo. Para levar ao catálogo, use "Exportar EANs" (abaixo) e importe o lote no catálogo.</div>` : ""}
     ${s.relMudou ? `<div class="muted">Itens relacionados: ${s.relMudou} par(es) diferente(s) do catálogo — serão atualizados.</div>` : ""}
     <div class="muted" style="font-size:13px">Preço, dados fiscais e código interno não mudam. Itens novos recebem os dados fiscais do tipo de peça (se o tipo já estiver definido).</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="sincAplicar()">Aplicar estas mudanças</button><button class="btn" onclick="S.sinc=null;$('#sincCont').innerHTML=''">Cancelar</button></div>`}
@@ -2067,19 +2083,7 @@ function sincPrevia(){
 }
 async function sincAplicar(){
   const s = S.sinc; if (!s) return;
-  let eansEnviados = 0;
   try {
-    if (s.fonte === "drive" && s.eansEnviar.length) {
-      $("#sincCont").innerHTML = `<div class="msg">Adicionando ${s.eansEnviar.length} EAN(s) no catálogo…</div>`;
-      const feitos = await enviarEansCatalogo(s.cat, s.eansEnviar);
-      if (feitos.length) {
-        await sb.rpc("sinc_eans_marcar", { p: feitos.map(e => ({ marca_id: e.marca_id, gtin: e.gtin })), p_enviado: true });
-        eansEnviados = feitos.length;
-        // a descrição no catálogo mudou: o sistema grava a nova também
-        const idx = Object.fromEntries(s.conv.map(p => [p.cid, p])), jaVai = new Set([...s.novos, ...s.alterados].map(p => p.cid));
-        feitos.forEach(e => { const p = idx[e.cid]; if (p) { const n = catConverter({ id: p.cid, t: p.t, r: p.r, d: e.d, g: p.g, sg: p.sg, e: p.e }, s.cat.off, s.cat.img, {}); n.fotos = p.fotos; Object.assign(p, n); if (!jaVai.has(p.cid)) { s.alterados.push(p); jaVai.add(p.cid); } } });
-      }
-    }
     if (s.eansJa.length) await sb.rpc("sinc_eans_marcar", { p: s.eansJa.map(e => ({ marca_id: e.marca_id, gtin: e.gtin })), p_enviado: true });
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))} Nada foi gravado no sistema; tente de novo.</div>`; return; }
   const lote = [...s.novos, ...s.alterados], tam = 100, tot = { novos: 0, alterados: 0, marcas_novas: 0, marcas_apagadas: 0, marcas_desativadas: 0 };
@@ -2101,14 +2105,15 @@ async function sincAplicar(){
     await sb.from("config").update({ catalogo_sinc: resumo }).eq("id", true); S.config.catalogo_sinc = resumo;
     Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null; checarCatalogo();
     extrasCatalogo();
-    $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${eansEnviados ? eansEnviados + " EAN(s) adicionados no catálogo. " : ""}${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
+    $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ Parou no meio: ${esc(e.message || String(e))}. O que já foi gravado fica; clique em verificar de novo para continuar.</div>`; }
 }
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 29;
+const VERSAO = 30;
 const VERSOES = [
+  [30, "30/12/2026", "O sistema não grava mais nada no catálogo. Novo botão Exportar EANs (Extras › Atualizar do catálogo): gera um lote .zip com os EANs cadastrados no sistema, para importar no catálogo com Mesclar."],
   [29, "30/12/2026", "Leitura dos EANs do catálogo nos formatos antigos (MARCA: EAN e MARCA: CÓD 1: EAN / CÓD 2: EAN na mesma linha). Código igual em duas marcas (ex.: YMAX e MAGNETI MARELLI) não é adivinhado: o EAN só vai para a marca se ela estiver escrita (MARCA: CÓDIGO: EAN); senão fica nas observações do item."],
   [28, "30/12/2026", "EAN nos dois sentidos: o catálogo manda EANs para o sistema e o sistema adiciona no catálogo os EANs cadastrados aqui (só acrescenta). EAN corrigido ou apagado no sistema não volta. Vários EANs por marca (o leitor reconhece todos). Lê o formato MARCA: CÓDIGO: EAN. Aviso no menu quando o catálogo muda."],
   [27, "30/12/2026", "Venda: até 3 fotos em miniatura em cada item (clique para ver todas). Campo Título antes do Código."],
@@ -2179,7 +2184,7 @@ async function checarCatalogo(){
     const ult = S.config.catalogo_sinc && S.config.catalogo_sinc.em;
     const { data: pend } = await sb.rpc("sinc_eans_sistema"); const nE = (pend || []).filter(e => !e.enviado).length;
     const mudou = !ult || new Date(m.modifiedTime) > new Date(ult);
-    el.innerHTML = mudou || nE ? `<button class="ver-nova" style="background:#CFE3F2" onclick="S.extrasAba='catalogo';ir('extras')">🔄 ${mudou ? "O catálogo mudou" : ""}${mudou && nE ? " · " : ""}${nE ? nE + " EAN(s) para enviar" : ""}: atualizar</button>` : "";
+    el.innerHTML = mudou || nE ? `<button class="ver-nova" style="background:#CFE3F2" onclick="S.extrasAba='catalogo';ir('extras')">🔄 ${mudou ? "O catálogo mudou" : ""}${mudou && nE ? " · " : ""}${nE ? nE + " EAN(s) para exportar" : ""}</button>` : "";
   } catch(e) { if (String(e.message || "").includes("404")) localStorage.removeItem("catArq"); }
 }
 mostrarVersao(); checarVersaoNova(); setInterval(() => { checarVersaoNova(); checarCatalogo(); }, 30 * 60 * 1000);
