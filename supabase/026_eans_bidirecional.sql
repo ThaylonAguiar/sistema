@@ -1,0 +1,1 @@
+-- 026_eans_bidirecional (30/12/2026): item_marca_eans (principal+extras, origem, enviado, recusado); trigger tg_marca_gtin; itens.sinc_forcar (779 itens com EAN nas observações); sinc_eans_sistema/sinc_eans_marcar; sinc_catalogo_lote com gtins[] e recusados; marcas_do_ean

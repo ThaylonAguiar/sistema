@@ -245,7 +245,7 @@ tr.pf-aberto td{background:#F7F9FB}
   <div class="topo-cel"><button id="btnMenu" aria-label="Abrir menu">☰ Menu</button><b>Menor Preço Auto Peças</b></div>
   <div class="app">
     <nav class="menu" id="menu" aria-label="Menu principal">
-      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b><div id="versaoApp"></div><div id="versaoNova"></div></div>
+      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b><div id="versaoApp"></div><div id="versaoNova"></div><div id="avisoCatalogo"></div></div>
       <div id="navItens"></div>
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
@@ -607,7 +607,7 @@ async function buscarTitulo(q){
 }
 async function buscarEan(ean, adicionar){
   const seq = ++buscaSeq;
-  const { data, error } = await sb.from("item_marcas").select("id,item_id,ativo,vende").eq("gtin", ean);
+  const { data, error } = await sb.rpc("marcas_do_ean", { p_ean: ean });
   if (seq !== buscaSeq) return;
   if (error) return toast("Erro na busca: " + error.message);
   const ms = (data || []).filter(m => m.vende);
@@ -1862,7 +1862,9 @@ async function catLerDrive(passo){
   const img = {}; Object.entries(dados.img || {}).forEach(([k, v]) => { img[k] = (v && v.ids) || []; });
   const rel = new Map(); (B.diretas || []).forEach(p => rel.set([p[0], p[1]].sort().join("_"), p));
   Object.entries(dados.dir || {}).forEach(([k, v]) => { if (v && v.del) rel.delete(k); else if (v) rel.set(k, [v.a, v.b]); });
-  return { itens: [...M.values()], off: dados.off || {}, img, rel: [...rel.values()], origem: "Google Drive · atualizado em " + new Date(arq[0].modifiedTime).toLocaleString("pt-BR") };
+  const base = {}; B.items.forEach(a => { base[a[0]] = { t: a[1], r: a[2], d: a[3], g: a[4] || "", sg: a[6] || "", e: a[5] || "" }; });
+  return { itens: [...M.values()], off: dados.off || {}, img, rel: [...rel.values()], origem: "Google Drive · atualizado em " + new Date(arq[0].modifiedTime).toLocaleString("pt-BR"),
+    drive: { arquivo: arq[0].id, base } };
 }
 async function catLerBackup(arquivo, passo){
   passo("Abrindo o backup…");
@@ -1891,25 +1893,62 @@ function catConverter(x, off, img, refCnt){
     const m = String(c[0] || "").replace(/\s+/g, " ").trim().toUpperCase(); if (!m) return;
     String(c[1] || "").split(/\s*[,;]\s*/).forEach(cod => {
       cod = cod.trim(); const chave = m + "|" + cod.toUpperCase(); if (vistos.has(chave)) return; vistos.add(chave);
-      marcas.push({ m, c: cod, gtin: "", obs: (c.nt && c.nt[cod]) || "" });
+      marcas.push({ m, c: cod, gtins: [], obs: (c.nt && c.nt[cod]) || "" });
     });
   });
   if (!a.cods.length && !marcas.length) { /* item sem códigos */ }
   const cpt = s => catNorm(s).replace(/[^A-Z0-9]/g, ""), notasExtra = [];
   a.eans.forEach(([br, ean]) => {
-    const b = String(br || "").trim().toUpperCase(), bc = cpt(b);
-    let alvo = bc && marcas.find(mm => cpt(mm.c) === bc && !mm.gtin);          // "CÓDIGO: EAN"
-    if (!alvo && b) alvo = marcas.find(mm => mm.m === b && !mm.gtin);          // "MARCA: EAN"
-    if (!alvo && !b && marcas.length === 1 && !marcas[0].gtin) alvo = marcas[0];
-    if (!/^(\d{8}|\d{12,14})$/.test(ean)) { notasExtra.push("EAN fora do formato (corrigir no catálogo): " + (b ? b + ": " : "") + ean); return; }
-    if (alvo) alvo.gtin = ean;
-    else if (b && !/\d/.test(b)) { marcas.push({ m: b, c: "", gtin: ean, obs: "" }); }
-    else notasExtra.push("EAN: " + (b ? b + ": " : "") + ean);
+    if (!/^(\d{8}|\d{12,14})$/.test(ean)) { notasExtra.push("EAN fora do formato (corrigir no catálogo): " + (br ? br + ": " : "") + ean); return; }
+    // formatos do catálogo: "MARCA: CÓDIGO: EAN", "CÓDIGO: EAN", "MARCA: EAN" ou só o EAN
+    const partes = String(br || "").split(/\s*:\s*/).map(z => z.trim()).filter(Boolean);
+    let alvo = null;
+    if (partes.length >= 2) {
+      const mb = partes[0].toUpperCase(), cbTxt = partes.slice(1).join(":"), cb = cpt(cbTxt);
+      alvo = marcas.find(mm => mm.m === mb && cpt(mm.c) === cb) || marcas.find(mm => cb && cpt(mm.c) === cb);
+      if (!alvo && mb && !/^\d+$/.test(mb)) { alvo = { m: mb, c: cbTxt, gtins: [], obs: "" }; marcas.push(alvo); }
+    } else if (partes.length === 1) {
+      const b = partes[0].toUpperCase(), bc = cpt(b);
+      alvo = marcas.find(mm => bc && cpt(mm.c) === bc) || marcas.find(mm => mm.m === b && !mm.gtins.length) || marcas.find(mm => mm.m === b);
+      if (!alvo && !/\d/.test(b)) { alvo = { m: b, c: "", gtins: [], obs: "" }; marcas.push(alvo); }
+    } else if (marcas.length === 1) alvo = marcas[0];
+    if (alvo) { if (!alvo.gtins.includes(ean)) alvo.gtins.push(ean); }
+    else notasExtra.push("EAN sem marca no catálogo: " + (br ? br + ": " : "") + ean);
   });
   const aplic = a.apps.map(p => ({ ma: p.ma || "", mo: p.mo || "", ini: p.de ? String(p.de) : "", fim: p.at && p.at !== 9999 ? String(p.at) : "", ob: p.ob || "",
     txt: [p.mo, p.de ? p.de + " > " + (p.at && p.at !== 9999 ? p.at : "…") : ""].filter(Boolean).join(" ") }));
   return { cid: x.id, t: x.t || "", r: x.r || "", g: x.g === "" ? "SEM GRUPO" : x.g, sg: x.sg || "", e: x.e || "", d: x.d || "",
     obs: [...a.notes, ...notasExtra].join("\n"), ativo: !desligado, est: !!(o && o.est), marcas, aplic, fotos: fotos.slice() };
+}
+// acrescenta uma linha "MARCA: CÓDIGO: EAN" na parte EAN da descrição (cria a parte se não existir). Só acrescenta.
+function eanNaDescricao(d, marca, codigo, gtin){
+  d = String(d || ""); if (d.includes(gtin)) return d;
+  const linha = `${marca}${codigo ? ": " + codigo : ""}: ${gtin}`, L = d.split(/\r?\n/);
+  const h = L.findIndex(l => /^\s*EANS?\b/i.test(l));
+  if (h < 0) return d.replace(/\s+$/, "") + "\n\nEAN:\n" + linha;
+  let fim = h; for (let k = h + 1; k < L.length; k++) { if (/\d{8,14}\s*$/.test(L[k].trim()) && L[k].trim()) fim = k; else break; }
+  L.splice(fim + 1, 0, linha); return L.join("\n");
+}
+// envia ao catálogo (Drive) os EANs cadastrados no sistema. Lê a versão mais nova, acrescenta e salva no mesmo passo.
+async function enviarEansCatalogo(cat, lista){
+  if (!lista.length) return [];
+  const t = await tokenGoogle();
+  const atual = ((await (await gdrive(t, `files/${cat.drive.arquivo}?alt=media`)).json()) || {});
+  const dados = atual.data || {}; dados.items = dados.items || {};
+  const feitos = [];
+  for (const e of lista) {
+    const ov = dados.items[e.cid], base = cat.drive.base[e.cid];
+    if (ov && ov.del) continue;
+    const it = ov ? { ...ov } : base ? { ...base } : null; if (!it) continue;
+    const nd = eanNaDescricao(it.d, e.marca, e.codigo, e.gtin);
+    if (nd !== it.d) { it.d = nd; dados.items[e.cid] = it; }
+    feitos.push(e);
+  }
+  if (!feitos.length) return [];
+  const r = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${cat.drive.arquivo}?uploadType=media&fields=version`, {
+    method: "PATCH", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ rev: Date.now(), data: dados }) });
+  if (!r.ok) throw new Error("Não consegui salvar os EANs no catálogo (Google Drive " + r.status + ").");
+  return feitos.map(e => ({ ...e, d: dados.items[e.cid].d }));
 }
 async function sha256(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, "0")).join(""); }
 function catAssinatura(p){ return [p.t, p.r, p.g === "" ? "" : p.g, p.sg, p.e, p.d, p.ativo ? "1" : "0", p.est ? "1" : "0", p.fotos.join(",")].join("\x1f"); }
@@ -1959,13 +1998,19 @@ async function sincVerificar(fonte, arquivo){
     const ids = alterados.map(p => p.cid), estado = {};
     for (let i = 0; i < ids.length; i += 500) { const { data } = await sb.from("itens").select("catalogo_id,ativo").in("catalogo_id", ids.slice(i, i + 500)); (data || []).forEach(r => estado[r.catalogo_id] = r.ativo); }
     alterados.forEach(p => { if (estado[p.cid] && !p.ativo) desat.push(p); else if (estado[p.cid] === false && p.ativo) ativ.push(p); });
-    S.sinc = { cat, conv, novos, alterados, removidos, desat, ativ, relMudou };
+    // EANs cadastrados no sistema que ainda não estão no catálogo (só pelo Google Drive dá para enviar)
+    const { data: eansSis } = await sb.rpc("sinc_eans_sistema");
+    const porCid = Object.fromEntries(conv.map(p => [p.cid, p]));
+    const eansEnviar = [], eansJa = [];
+    (eansSis || []).forEach(e => { const p = porCid[e.cid]; if (!p) return; if (p.d.includes(e.gtin)) { if (!e.enviado) eansJa.push(e); } else eansEnviar.push(e); });
+    S.sinc = { cat, conv, novos, alterados, removidos, desat, ativ, relMudou, eansEnviar, eansJa, fonte };
     sincPrevia();
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))}</div>`; }
 }
 function sincPrevia(){
   const s = S.sinc, lista = (L, n = 12) => L.length ? `<ul style="margin:4px 0 0 18px;font-size:13px">${L.slice(0, n).map(p => `<li>${esc(p.cid)}${p.t ? " · " + esc(p.t) : ""}</li>`).join("")}${L.length > n ? `<li class="muted">e mais ${L.length - n}…</li>` : ""}</ul>` : "";
-  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length && !s.relMudou;
+  const podeEnviar = s.fonte === "drive" && s.eansEnviar.length;
+  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length && !s.relMudou && !podeEnviar && !s.eansJa.length;
   $("#sincCont").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borda);padding-top:12px">
     <div class="muted">${esc(s.cat.origem)} · ${s.cat.itens.length.toLocaleString("pt-BR")} itens no catálogo · ${s.cat.rel.length} relacionados</div>
     ${nada ? `<div class="msg">✓ O sistema já está igual ao catálogo. Nada para atualizar.</div>` : `
@@ -1976,6 +2021,8 @@ function sincPrevia(){
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.desat.length}</b> vão ficar <b>desativados</b> · <b style="font-size:22px">${s.ativ.length}</b> vão ficar <b>ativos</b>
         <div class="muted" style="font-size:12px">Segue o catálogo: título com "~" conta como desativado, a não ser que tenha sido ativado no catálogo.</div>${lista(s.desat, 6)}</div>
     </div>
+    ${s.eansEnviar.length ? `<div class="msg" style="font-size:13px">${s.fonte === "drive" ? `<b>${s.eansEnviar.length} EAN(s) cadastrados no sistema vão ser adicionados no catálogo</b> (só acrescenta, não muda nem apaga nada lá):` : `${s.eansEnviar.length} EAN(s) do sistema ainda não estão no catálogo. Para enviar, use "Verificar mudanças no catálogo" (pelo Google Drive), não o backup.`}
+      <ul style="margin:4px 0 0 18px">${s.eansEnviar.slice(0, 8).map(e => `<li>${esc(e.cid)} · ${esc(e.marca)}${e.codigo ? " " + esc(e.codigo) : ""}: ${esc(e.gtin)}</li>`).join("")}${s.eansEnviar.length > 8 ? `<li>e mais ${s.eansEnviar.length - 8}…</li>` : ""}</ul></div>` : ""}
     ${s.relMudou ? `<div class="muted">Itens relacionados: ${s.relMudou} par(es) diferente(s) do catálogo — serão atualizados.</div>` : ""}
     <div class="muted" style="font-size:13px">Preço, dados fiscais e código interno não mudam. Itens novos recebem os dados fiscais do tipo de peça (se o tipo já estiver definido).</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="sincAplicar()">Aplicar estas mudanças</button><button class="btn" onclick="S.sinc=null;$('#sincCont').innerHTML=''">Cancelar</button></div>`}
@@ -1983,6 +2030,21 @@ function sincPrevia(){
 }
 async function sincAplicar(){
   const s = S.sinc; if (!s) return;
+  let eansEnviados = 0;
+  try {
+    if (s.fonte === "drive" && s.eansEnviar.length) {
+      $("#sincCont").innerHTML = `<div class="msg">Adicionando ${s.eansEnviar.length} EAN(s) no catálogo…</div>`;
+      const feitos = await enviarEansCatalogo(s.cat, s.eansEnviar);
+      if (feitos.length) {
+        await sb.rpc("sinc_eans_marcar", { p: feitos.map(e => ({ marca_id: e.marca_id, gtin: e.gtin })), p_enviado: true });
+        eansEnviados = feitos.length;
+        // a descrição no catálogo mudou: o sistema grava a nova também
+        const idx = Object.fromEntries(s.conv.map(p => [p.cid, p])), jaVai = new Set([...s.novos, ...s.alterados].map(p => p.cid));
+        feitos.forEach(e => { const p = idx[e.cid]; if (p) { const n = catConverter({ id: p.cid, t: p.t, r: p.r, d: e.d, g: p.g, sg: p.sg, e: p.e }, s.cat.off, s.cat.img, {}); n.fotos = p.fotos; Object.assign(p, n); if (!jaVai.has(p.cid)) { s.alterados.push(p); jaVai.add(p.cid); } } });
+      }
+    }
+    if (s.eansJa.length) await sb.rpc("sinc_eans_marcar", { p: s.eansJa.map(e => ({ marca_id: e.marca_id, gtin: e.gtin })), p_enviado: true });
+  } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))} Nada foi gravado no sistema; tente de novo.</div>`; return; }
   const lote = [...s.novos, ...s.alterados], tam = 100, tot = { novos: 0, alterados: 0, marcas_novas: 0, marcas_apagadas: 0, marcas_desativadas: 0 };
   const barra = (f, m) => { $("#sincCont").innerHTML = `<div class="msg">${esc(m)}</div><div style="height:10px;background:var(--borda);border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(f * 100)}%;background:var(--azul,#0B5A8E)"></div></div>`; };
   try {
@@ -2000,16 +2062,17 @@ async function sincAplicar(){
     await sb.rpc("aplicar_perfis_titulo");
     const resumo = { em: new Date().toISOString(), origem: s.cat.origem, novos: tot.novos, alterados: tot.alterados, removidos: rem, relacionados: nrel, marcas_novas: tot.marcas_novas, marcas_apagadas: tot.marcas_apagadas, marcas_desativadas: tot.marcas_desativadas };
     await sb.from("config").update({ catalogo_sinc: resumo }).eq("id", true); S.config.catalogo_sinc = resumo;
-    Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null;
+    Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null; checarCatalogo();
     extrasCatalogo();
-    $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
+    $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${eansEnviados ? eansEnviados + " EAN(s) adicionados no catálogo. " : ""}${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ Parou no meio: ${esc(e.message || String(e))}. O que já foi gravado fica; clique em verificar de novo para continuar.</div>`; }
 }
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 27;
+const VERSAO = 28;
 const VERSOES = [
+  [28, "30/12/2026", "EAN nos dois sentidos: o catálogo manda EANs para o sistema e o sistema adiciona no catálogo os EANs cadastrados aqui (só acrescenta). EAN corrigido ou apagado no sistema não volta. Vários EANs por marca (o leitor reconhece todos). Lê o formato MARCA: CÓDIGO: EAN. Aviso no menu quando o catálogo muda."],
   [27, "30/12/2026", "Venda: até 3 fotos em miniatura em cada item (clique para ver todas). Campo Título antes do Código."],
   [26, "30/12/2026", "CEST: quando a tabela de CEST ainda não foi importada, o campo vira texto para digitar (antes travava em \"escolha o NCM primeiro\")."],
   [25, "30/12/2026", "EAN fora do padrão marcado no carrinho e lista \"Antes de emitir, corrija\" (a emissão não vai sair com EAN quebrado). Atualizar do catálogo: relacionados corrigidos e comparados na prévia."],
@@ -2061,8 +2124,29 @@ function extrasVersoes(){
     <table><tr><th style="width:70px">Versão</th><th style="width:110px">Data</th><th>O que mudou</th></tr>
     ${VERSOES.map(([v, d, t]) => `<tr${v === VERSAO ? ' style="background:#EEF4F9"' : ""}><td class="num"><b>v${v}</b></td><td class="num">${d}</td><td>${esc(t)}</td></tr>`).join("")}</table></div>`;
 }
-mostrarVersao(); checarVersaoNova(); setInterval(checarVersaoNova, 30 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checarVersaoNova(); });
+/* aviso no menu: o catálogo mudou desde a última atualização, ou há EANs do sistema para enviar */
+async function checarCatalogo(){
+  const el = document.getElementById("avisoCatalogo"); if (!el) return;
+  try {
+    if (!S.config || !gerente() || !fotoToken()) return;
+    const t = fotoToken(); let id = localStorage.getItem("catArq");
+    if (!id) {
+      const q = s2 => encodeURIComponent(s2);
+      const pasta = ((await (await gdrive(t, `files?q=${q(`name='${CAT_PASTA}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`)).json()).files || [])[0];
+      if (!pasta) return;
+      const arq = ((await (await gdrive(t, `files?q=${q(`name='${CAT_ARQ}' and '${pasta.id}' in parents and trashed=false`)}&fields=files(id)&spaces=drive`)).json()).files || [])[0];
+      if (!arq) return; id = arq.id; localStorage.setItem("catArq", id);
+    }
+    const m = await (await gdrive(t, `files/${id}?fields=modifiedTime`)).json();
+    const ult = S.config.catalogo_sinc && S.config.catalogo_sinc.em;
+    const { data: pend } = await sb.rpc("sinc_eans_sistema"); const nE = (pend || []).filter(e => !e.enviado).length;
+    const mudou = !ult || new Date(m.modifiedTime) > new Date(ult);
+    el.innerHTML = mudou || nE ? `<button class="ver-nova" style="background:#CFE3F2" onclick="S.extrasAba='catalogo';ir('extras')">🔄 ${mudou ? "O catálogo mudou" : ""}${mudou && nE ? " · " : ""}${nE ? nE + " EAN(s) para enviar" : ""}: atualizar</button>` : "";
+  } catch(e) { if (String(e.message || "").includes("404")) localStorage.removeItem("catArq"); }
+}
+mostrarVersao(); checarVersaoNova(); setInterval(() => { checarVersaoNova(); checarCatalogo(); }, 30 * 60 * 1000);
+setTimeout(checarCatalogo, 6000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { checarVersaoNova(); checarCatalogo(); } });
 
 /* ============================== CLIENTES ============================== */
 /* CPF e CNPJ (o CNPJ pode ter letras nas 12 primeiras posições desde jul/2026; os 2 últimos são sempre números) */
