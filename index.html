@@ -64,6 +64,9 @@ td{padding:10px;border-bottom:1px solid var(--linha);vertical-align:middle}
 .menu .logo{padding:4px 10px 14px}
 .menu .logo small{display:block;font-size:12px;letter-spacing:.08em;color:#9FB3C6;font-weight:600}
 .menu .logo b{display:block;font-size:18px;line-height:1.2;margin-top:2px}
+.ver-app{background:none;border:0;padding:0;margin-top:4px;color:#9FB3C6;font:inherit;font-size:12px;cursor:pointer}.ver-app:hover{text-decoration:underline}
+.ver-nova{margin-top:6px;background:#F5C451;color:#1B2430;border:0;border-radius:6px;padding:5px 8px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-align:left}
+body.menu-claro .ver-app{color:var(--suave)}
 .menu button.it{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0 12px;border:0;border-radius:8px;font-size:14px;font-weight:500;text-align:left;color:#fff;background:transparent}
 .menu button.it:hover{background:rgba(255,255,255,.06)}
 .menu button.it.on{background:var(--menu-at)}
@@ -235,7 +238,7 @@ tr.pf-aberto td{background:#F7F9FB}
   <div class="topo-cel"><button id="btnMenu" aria-label="Abrir menu">☰ Menu</button><b>Menor Preço Auto Peças</b></div>
   <div class="app">
     <nav class="menu" id="menu" aria-label="Menu principal">
-      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b></div>
+      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b><div id="versaoApp"></div><div id="versaoNova"></div></div>
       <div id="navItens"></div>
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
@@ -1877,6 +1880,7 @@ function catConverter(x, off, img, refCnt){
     let alvo = bc && marcas.find(mm => cpt(mm.c) === bc && !mm.gtin);          // "CÓDIGO: EAN"
     if (!alvo && b) alvo = marcas.find(mm => mm.m === b && !mm.gtin);          // "MARCA: EAN"
     if (!alvo && !b && marcas.length === 1 && !marcas[0].gtin) alvo = marcas[0];
+    if (!/^(\d{8}|\d{12,14})$/.test(ean)) { notasExtra.push("EAN fora do formato (corrigir no catálogo): " + (b ? b + ": " : "") + ean); return; }
     if (alvo) alvo.gtin = ean;
     else if (b && !/\d/.test(b)) { marcas.push({ m: b, c: "", gtin: ean, obs: "" }); }
     else notasExtra.push("EAN: " + (b ? b + ": " : "") + ean);
@@ -1969,6 +1973,61 @@ async function sincAplicar(){
     $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ Parou no meio: ${esc(e.message || String(e))}. O que já foi gravado fica; clique em verificar de novo para continuar.</div>`; }
 }
+
+/* ============================== VERSÕES ============================== */
+// A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
+const VERSAO = 24;
+const VERSOES = [
+  [24, "30/12/2026", "Número da versão no menu, aviso de versão nova e esta lista. Atualizar do catálogo: EAN fora do formato não trava mais (vai para as observações do item)."],
+  [23, "29/12/2026", "Fotos: usa primeiro as fotos que o catálogo já baixou no navegador; sem login mostra as que já estão no PC."],
+  [22, "29/12/2026", "Atualizar do catálogo (Extras): lê o catálogo pelo Google Drive ou por backup, mostra a prévia e aplica sem mexer em preço, fiscal e código interno."],
+  [21, "29/12/2026", "CEST: lista com as opções do NCM escolhido (tabela do Convênio ICMS 142/2018)."],
+  [20, "29/12/2026", "Prazo dos campos IBS/CBS do Simples corrigido para 01/03/2027."],
+  [19, "29/12/2026", "Instalação separada do catálogo (manifesto com id próprio)."],
+  [18, "29/12/2026", "Ícone próprio do sistema (MP azul)."],
+  [17, "05/12/2026", "CEST sem exemplo fixo; ajuda explica que depende do NCM."],
+  [16, "05/12/2026", "Fiscal igual ao sistema atual: por tipo NCM, CEST e operação 102; PIS/COFINS 99 e IPI 53/999 fixos."],
+  [15, "04/12/2026", "Dados fiscais por tipo de peça (pelo título), não mais por grupo."],
+  [14, "04/12/2026", "NCM: busca sem acento por código ou descrição."],
+  [13, "04/12/2026", "Campos novos do Simples (NT 2026.005) e NCM conferido na tabela oficial."],
+  [12, "04/12/2026", "Encomendas fora do menu; CPF/CNPJ com máscara e validação; busca por título na venda."],
+  [11, "30/11/2026", "Fiscal: IBS/CBS, PIS/COFINS, EAN com dígito verificador, planilha para o contador."],
+  [10, "30/11/2026", "Etiquetas com código interno e código de barras."],
+  [9, "30/11/2026", "Encomendas trazidas do catálogo."],
+  [8, "30/11/2026", "Orçamentos."],
+  [7, "30/11/2026", "Painel (gráficos, caixas, vendas com reimpressão); clientes e distribuidores juntos."],
+  [6, "30/11/2026", "Caixa: abrir, fechar, saídas, entradas, pagamento dividido e troco."],
+  [5, "30/11/2026", "Foto ampliada; escolher a marca quando o EAN aparece em várias."],
+  [4, "30/11/2026", "Busca por código e por EAN separadas, leitor de código de barras, consulta por aplicação."],
+  [3, "30/11/2026", "Marcas abaixo de cada item; ficha completa do item; Extras."],
+  [2, "29/11/2026", "Layout do protótipo (menu lateral, venda, clientes, fiscal)."],
+  [1, "29/11/2026", "Primeira versão: login, pesquisa e carrinho."],
+];
+function mostrarVersao(){
+  const el = document.getElementById("versaoApp"); if (!el) return;
+  el.innerHTML = `<button class="ver-app" onclick="S.extrasAba='versoes';ir('extras')" title="Ver o que mudou em cada versão">v${VERSAO} · ${VERSOES[0][1]}</button>`;
+}
+async function checarVersaoNova(){
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+    const j = await r.json(), el = document.getElementById("versaoNova"); if (!el) return;
+    if (Number(j.v) > VERSAO) el.innerHTML = `<button class="ver-nova" onclick="atualizarApp()">⬆ Versão nova (v${Number(j.v)}): clique para atualizar</button>`;
+    else el.innerHTML = "";
+  } catch(e){}
+}
+async function atualizarApp(){
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch(e){}
+  location.reload();
+}
+function extrasVersoes(){
+  $("#extrasCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:8px">
+    <div style="font-weight:700;font-size:17px">Versões do sistema</div>
+    <div class="muted">Você está usando a <b>v${VERSAO}</b>. Se aparecer no menu o aviso de versão nova, clique nele (ou aperte Ctrl+F5).</div>
+    <table><tr><th style="width:70px">Versão</th><th style="width:110px">Data</th><th>O que mudou</th></tr>
+    ${VERSOES.map(([v, d, t]) => `<tr${v === VERSAO ? ' style="background:#EEF4F9"' : ""}><td class="num"><b>v${v}</b></td><td class="num">${d}</td><td>${esc(t)}</td></tr>`).join("")}</table></div>`;
+}
+mostrarVersao(); checarVersaoNova(); setInterval(checarVersaoNova, 30 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checarVersaoNova(); });
 
 /* ============================== CLIENTES ============================== */
 /* CPF e CNPJ (o CNPJ pode ter letras nas 12 primeiras posições desde jul/2026; os 2 últimos são sempre números) */
@@ -2147,10 +2206,11 @@ async function salvarPrefs(k, v){
 }
 function telaExtras(){
   S.extrasAba = S.extrasAba || "funcoes";
-  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais"], ["catalogo","Atualizar do catálogo"]);
+  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais"], ["catalogo","Atualizar do catálogo"]); abas.push(["versoes","Versões"]);
   $("#tela").innerHTML = `<div class="abas-painel">${abas.map(([k,l]) => `<button class="aba ${S.extrasAba===k?"on":""}" onclick="S.extrasAba='${k}';telaExtras()">${l}</button>`).join("")}</div><div id="extrasCont" style="display:flex;flex-direction:column;gap:14px"></div>`;
   if (S.extrasAba === "fiscal") return extrasFiscal();
   if (S.extrasAba === "catalogo") return extrasCatalogo();
+  if (S.extrasAba === "versoes") return extrasVersoes();
   extrasGeral();
 }
 function extrasGeral(){

@@ -1,0 +1,1 @@
+-- 021/022 (30/12/2026): sinc_catalogo_lote grava montadora vazia; ignora marca/foto vazia; gtin_formato_ok() ignora EAN fora de 8/12/13/14 dígitos
