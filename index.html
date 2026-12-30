@@ -30,6 +30,15 @@ input,select,textarea{font-family:inherit}
 .aba.on{border-color:var(--azul);background:var(--azul-cl);color:var(--azul-txt)}
 .card{background:#fff;border:1px solid var(--borda);border-radius:12px;padding:18px}
 .lbl{font-size:12px;color:var(--suave);font-weight:500;letter-spacing:.02em;text-transform:uppercase}
+.tit-wrap{position:relative;margin-top:6px}
+.tit-wrap .inp{padding-right:46px}
+.tit-wrap .inp.ex{border-color:var(--azul,#0B5A8E);background:#F2F8FC;font-weight:600}
+.tmode{position:absolute;right:6px;top:6px;width:32px;height:32px;border-radius:7px;border:1px solid var(--borda2);background:#F1F2F4;color:#6B7280;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.tmode.on{background:#E5484D;border-color:#E5484D;color:#fff}
+.tsg{position:absolute;left:0;min-width:max(100%,300px);max-width:440px;top:calc(100% + 3px);z-index:40;background:#fff;border:1px solid var(--borda2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);max-height:236px;overflow-y:auto}
+.tsg .sgi{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #F0F1F3}
+.tsg .sgi:last-child{border-bottom:0}
+.tsg .sgi:hover,.tsg .sgi.on{background:#EEF5FB}
 .inp{width:100%;min-height:44px;border:1px solid var(--borda2);border-radius:8px;padding:0 12px;font-size:14px;background:#fff;color:var(--texto)}
 .inp:focus{outline:2px solid rgba(11,90,142,.25);border-color:var(--azul)}
 .num{font-variant-numeric:tabular-nums}
@@ -508,7 +517,9 @@ function telaVenda(){
       <div class="card" id="boxBusca">
         <div class="linha-busca">
           <div style="flex:3 1 190px"><label class="lbl" for="buscaTit">Título / descrição</label>
-            <input id="buscaTit" class="inp" style="margin-top:6px" placeholder="ex.: abraçadeira, solução bateria" autocomplete="off" value="${esc(S.busca.tipo === "titulo" ? S.busca.q : "")}"></div>
+            <div class="tit-wrap"><input id="buscaTit" class="inp${TIT.sel ? " ex" : ""}" placeholder="ex.: abraçadeira, solução bateria" autocomplete="off" value="${esc(S.busca.tipo === "titulo" ? S.busca.q : "")}">
+              <button type="button" id="tmodeBtn" class="tmode${GER ? "" : " on"}" onmousedown="event.preventDefault()" onclick="togT()" title="${esc(dicaTmode())}" aria-label="Título geral/detalhado"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></button>
+              <div id="tsg" class="tsg oculto" onmousedown="event.preventDefault()"></div></div></div>
           <div style="flex:2 1 150px"><label class="lbl" for="busca">Código (marca ou ref.)</label>
             <input id="busca" class="inp" style="margin-top:6px" placeholder="ex.: LB56, PSL340" autocomplete="off" value="${esc(S.busca.tipo === "codigo" ? S.busca.q : "")}"></div>
           <div style="flex:2 1 140px"><label class="lbl" for="buscaEan">EAN / código de barras</label>
@@ -528,8 +539,20 @@ function telaVenda(){
   </div>
   <div id="modalCli"></div><div id="catalogo"></div><div id="modalEan"></div>`;
   const inp = $("#busca"), ean = $("#buscaEan"), tit = $("#buscaTit");
-  tit.addEventListener("input", debounce(() => buscarTitulo(tit.value), 350));
-  tit.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarTitulo(tit.value); } });
+  const buscaTitDeb = debounce(() => buscarTitulo(tit.value), 200);
+  tit.addEventListener("input", () => { TIT.sel = ""; tit.classList.remove("ex"); tsug(); buscaTitDeb(); });
+  tit.addEventListener("focus", () => { carregarTitulos().catch(() => {}); tsug(); });
+  tit.addEventListener("blur", () => setTimeout(() => { const b = $("#tsg"); if (b) b.classList.add("oculto"); }, 150));
+  tit.addEventListener("keydown", e => {
+    const b = $("#tsg"), aberto = b && !b.classList.contains("oculto"), it = aberto ? [...b.querySelectorAll(".sgi")] : [];
+    let a = it.findIndex(x => x.classList.contains("on"));
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && it.length) {
+      e.preventDefault(); if (a >= 0) it[a].classList.remove("on");
+      a = e.key === "ArrowDown" ? (a + 1) % it.length : (a <= 0 ? it.length - 1 : a - 1);
+      it[a].classList.add("on"); it[a].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") { e.preventDefault(); if (a >= 0) it[a].click(); else { b && b.classList.add("oculto"); buscarTitulo(tit.value); } }
+    else if (e.key === "Escape" && aberto) { b.classList.add("oculto"); e.stopPropagation(); }
+  });
   inp.addEventListener("input", debounce(() => buscarCodigo(inp.value), 300));
   inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarCodigo(inp.value); } });
   ean.addEventListener("input", debounce(() => { const v = soDig(ean.value); if (v.length >= 8) buscarEan(v, false); }, 400));
@@ -591,19 +614,84 @@ async function buscarCodigo(q){
   if (seq !== buscaSeq) return;
   S.busca.lista = lista; renderResultados();
 }
+/* ---------- busca por título, igual ao catálogo: a cada letra; lista de tipos; título GERAL/DETALHADO ---------- */
+let GER = (() => { try { return localStorage.getItem("sis_tgeral") !== "0"; } catch(e) { return true; } })();
+const TIT = { lista: null, carregando: null, tipos: {}, sel: "" };
+const normT = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^[^A-Z0-9]+/, "").replace(/\s+/g, " ").trim();
+function dicaTmode(){ return "Título " + (GER ? "GERAL (cinza): a busca por título ignora o que está entre parênteses." : "DETALHADO (vermelho): a busca por título considera o título completo, com os parênteses.") + " Clique para trocar. Fica salvo neste navegador."; }
+// tipo da peça = título até o primeiro "-" fora de parênteses (GERAL tira o que está entre parênteses)
+function tipoTitulo(t){
+  t = String(t || "").replace(/^[^A-Za-z0-9À-ÿ]+/, ""); let d = 0, i = -1;
+  for (let k = 0; k < t.length; k++) { const c = t[k]; if (c === "(") d++; else if (c === ")") d = Math.max(0, d - 1); else if (c === "-" && !d) { i = k; break; } }
+  let r = i > 0 ? t.slice(0, i) : t; if (GER) r = r.replace(/\s*\([^)]*\)/g, "");
+  return r.replace(/\s+/g, " ").trim();
+}
+function carregarTitulos(){
+  if (TIT.lista) return Promise.resolve(TIT.lista);
+  if (!TIT.carregando) TIT.carregando = sb.rpc("titulos_itens").then(({ data, error }) => {
+    TIT.carregando = null; if (error) throw error;
+    TIT.lista = (data || []).map(([id, t, p]) => ({ id, t, p, k: normT(t) })); TIT.tipos = {}; return TIT.lista;
+  });
+  return TIT.carregando;
+}
+function listaTipos(){
+  const chave = GER ? "g" : "d"; if (TIT.tipos[chave]) return TIT.tipos[chave];
+  const m = new Map();
+  (TIT.lista || []).forEach(x => {
+    if (x.p === 2) return;                       // desativados não contam
+    const l = tipoTitulo(x.t), k = normT(l); if (!k) return;
+    let e = m.get(k); if (!e) { e = { k, n: 0, c: new Map() }; m.set(k, e); }
+    e.n++; e.c.set(l, (e.c.get(l) || 0) + 1);
+  });
+  return TIT.tipos[chave] = [...m.values()].map(e => ({ k: e.k, n: e.n, l: [...e.c.entries()].sort((a, b) => b[1] - a[1])[0][0] })).sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+}
+function tsug(){
+  const b = $("#tsg"), inp = $("#buscaTit"); if (!b || !inp) return;
+  const q = normT(inp.value);
+  if (!q || TIT.sel || document.activeElement !== inp) { b.classList.add("oculto"); return; }
+  if (!TIT.lista) { carregarTitulos().then(tsug).catch(() => {}); return; }
+  const L = listaTipos().filter(e => e.k.startsWith(q)).slice(0, 40);
+  if (!L.length) { b.classList.add("oculto"); return; }
+  b.innerHTML = L.map(e => `<div class="sgi" onclick="pickTipo('${esc(e.k).replace(/'/g, "\\'")}')"><span>${esc(e.l)}</span><span class="muted">${e.n}</span></div>`).join("");
+  b.classList.remove("oculto");
+}
+function pickTipo(k){
+  const e = listaTipos().find(x => x.k === k); if (!e) return;
+  const inp = $("#buscaTit"); inp.value = e.l; inp.classList.add("ex"); TIT.sel = e.k;
+  $("#tsg").classList.add("oculto"); buscarTitulo(e.l);
+}
+function togT(){
+  GER = !GER; try { localStorage.setItem("sis_tgeral", GER ? "1" : "0"); } catch(e) {}
+  const bt = $("#tmodeBtn"); if (bt) { bt.classList.toggle("on", !GER); bt.title = dicaTmode(); }
+  const inp = $("#buscaTit");
+  if (TIT.sel && inp) { TIT.sel = ""; inp.classList.remove("ex"); }
+  toast(GER ? "Título GERAL: ignora o que está entre parênteses." : "Título DETALHADO: considera os parênteses.");
+  if (inp) { inp.focus(); tsug(); if (inp.value.trim()) buscarTitulo(inp.value); }
+}
 async function buscarTitulo(q){
   q = q.trim(); const seq = ++buscaSeq; novaBusca("titulo", q);
-  if (q.replace(/\s/g, "").length < 3) { renderResultados(); return; }
+  const nq = normT(q);
+  if (!nq) { renderResultados(); return; }
   const cod = $("#busca"), ean = $("#buscaEan"); if (cod) cod.value = ""; if (ean) ean.value = "";
   $("#contaItens").textContent = "Buscando…";
-  const { data, error } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: 60 });
+  let todos;
+  try { todos = await carregarTitulos(); } catch(e) { if (seq === buscaSeq) $("#contaItens").textContent = "Erro na busca: " + (e.message || e); return; }
   if (seq !== buscaSeq) return;
-  if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
-  const lista = await carregarLista(data.map(r => r.item_id));
+  // tipo escolhido na lista: todos os itens desse tipo; digitado: títulos que começam com o texto
+  const casa = TIT.sel ? todos.filter(x => normT(tipoTitulo(x.t)) === TIT.sel) : todos.filter(x => x.k.startsWith(nq));
+  casa.sort((a, b) => a.p - b.p);
+  const LIM = 60;
+  let ids = casa.slice(0, LIM).map(x => x.id), total = casa.length;
+  // palavras no meio do título (ex.: "solução bateria"): completa com a busca por palavras
+  if (!TIT.sel && ids.length < LIM && nq.replace(/\s/g, "").length >= 3) {
+    const { data } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: LIM });
+    if (seq !== buscaSeq) return;
+    const ja = new Set(ids); (data || []).forEach(r => { if (!ja.has(r.item_id) && ids.length < LIM) { ids.push(r.item_id); ja.add(r.item_id); total++; } });
+  }
+  const lista = await carregarLista(ids);
   if (seq !== buscaSeq) return;
-  // muitos resultados: começam encolhidos, para caber na tela
   if (lista.length > 6) lista.forEach(it => { S.busca.fechados[it.id] = true; });
-  S.busca.lista = lista; renderResultados();
+  S.busca.lista = lista; S.busca.total = total; renderResultados();
 }
 async function buscarEan(ean, adicionar){
   const seq = ++buscaSeq;
@@ -640,9 +728,8 @@ function renderResultados(){
   const B = S.busca, L = B.lista;
   const ativos = L.filter(i => i.ativo).length;
   $("#contaItens").innerHTML = !B.q && B.tipo !== "item" ? "Digite um código, parte do título ou bipe o código de barras. Para pesquisar por carro, use “Aplicação / catálogo”." :
-    B.tipo === "titulo" && B.q.replace(/\s/g, "").length < 3 ? "Digite ao menos 3 letras do título." :
     B.tipo === "item" ? "Item escolhido no catálogo." :
-    L.length ? `${L.length}${L.length >= (B.tipo === "titulo" ? 60 : 40) ? "+" : ""} item(ns) para “${esc(B.q)}”${B.tipo === "titulo" && L.length > 6 ? " · clique no título para ver as marcas" : ""}${L.length > ativos ? ` · ${L.length - ativos} desativado(s) no fim da lista` : ""}.` : `Nada encontrado para “${esc(B.q)}”.`;
+    L.length ? `${B.tipo === "titulo" && B.total > L.length ? `${L.length} de ${B.total}` : L.length}${B.tipo !== "titulo" && L.length >= 40 ? "+" : ""} item(ns) para “${esc(B.q)}”${B.tipo === "titulo" && L.length > 6 ? " · clique no título para ver as marcas" : ""}${L.length > ativos ? ` · ${L.length - ativos} desativado(s) no fim da lista` : ""}.` : `Nada encontrado para “${esc(B.q)}”.`;
   const termo = B.tipo === "codigo" ? norm(B.q) : "";
   const contaEst = !!S.config.controla_estoque;
   $("#resultados").innerHTML = L.map(it => {
@@ -2103,7 +2190,7 @@ async function sincAplicar(){
     await sb.rpc("aplicar_perfis_titulo");
     const resumo = { em: new Date().toISOString(), origem: s.cat.origem, novos: tot.novos, alterados: tot.alterados, removidos: rem, relacionados: nrel, marcas_novas: tot.marcas_novas, marcas_apagadas: tot.marcas_apagadas, marcas_desativadas: tot.marcas_desativadas };
     await sb.from("config").update({ catalogo_sinc: resumo }).eq("id", true); S.config.catalogo_sinc = resumo;
-    Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null; checarCatalogo();
+    Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null; TIT.lista = null; TIT.tipos = {}; checarCatalogo();
     extrasCatalogo();
     $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ Parou no meio: ${esc(e.message || String(e))}. O que já foi gravado fica; clique em verificar de novo para continuar.</div>`; }
@@ -2111,8 +2198,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 30;
+const VERSAO = 31;
 const VERSOES = [
+  [31, "30/12/2026", "Busca por título igual ao catálogo: busca a cada letra, lista de tipos de peça com a quantidade (setas + Enter para escolher) e botão de título GERAL/DETALHADO dentro do campo."],
   [30, "30/12/2026", "O sistema não grava mais nada no catálogo. Novo botão Exportar EANs (Extras › Atualizar do catálogo): gera um lote .zip com os EANs cadastrados no sistema, para importar no catálogo com Mesclar."],
   [29, "30/12/2026", "Leitura dos EANs do catálogo nos formatos antigos (MARCA: EAN e MARCA: CÓD 1: EAN / CÓD 2: EAN na mesma linha). Código igual em duas marcas (ex.: YMAX e MAGNETI MARELLI) não é adivinhado: o EAN só vai para a marca se ela estiver escrita (MARCA: CÓDIGO: EAN); senão fica nas observações do item."],
   [28, "30/12/2026", "EAN nos dois sentidos: o catálogo manda EANs para o sistema e o sistema adiciona no catálogo os EANs cadastrados aqui (só acrescenta). EAN corrigido ou apagado no sistema não volta. Vários EANs por marca (o leitor reconhece todos). Lê o formato MARCA: CÓDIGO: EAN. Aviso no menu quando o catálogo muda."],

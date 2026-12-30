@@ -1,0 +1,1 @@
+-- 027_titulos_itens (30/12/2026): titulos_itens() jsonb [[id,titulo,0 ativo|1 desat. em estoque|2 desativado]] para a busca por título a cada letra
