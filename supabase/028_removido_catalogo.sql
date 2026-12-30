@@ -1,0 +1,1 @@
+-- 028_removido_catalogo (30/12/2026): itens.removido_catalogo; sinc_catalogo_removidos marca; trigger tg_itens_volta_catalogo (volta se reaparecer, app.origem=catalogo); buscas, titulos_itens, marcas_do_ean e sinc_assinaturas ignoram removidos

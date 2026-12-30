@@ -30,6 +30,8 @@ input,select,textarea{font-family:inherit}
 .aba.on{border-color:var(--azul);background:var(--azul-cl);color:var(--azul-txt)}
 .card{background:#fff;border:1px solid var(--borda);border-radius:12px;padding:18px}
 .lbl{font-size:12px;color:var(--suave);font-weight:500;letter-spacing:.02em;text-transform:uppercase}
+#buscaTit,#busca,#buscaEan{text-transform:uppercase}
+#buscaTit::placeholder,#busca::placeholder,#buscaEan::placeholder{text-transform:none}
 .tit-wrap{position:relative;margin-top:6px}
 .tit-wrap .inp{padding-right:46px}
 .tit-wrap .inp.ex{border-color:var(--azul,#0B5A8E);background:#F2F8FC;font-weight:600}
@@ -539,6 +541,7 @@ function telaVenda(){
   </div>
   <div id="modalCli"></div><div id="catalogo"></div><div id="modalEan"></div>`;
   const inp = $("#busca"), ean = $("#buscaEan"), tit = $("#buscaTit");
+  [inp, ean, tit].forEach(maiusculas);
   const buscaTitDeb = debounce(() => buscarTitulo(tit.value), 200);
   tit.addEventListener("input", () => { TIT.sel = ""; tit.classList.remove("ex"); tsug(); buscaTitDeb(); });
   tit.addEventListener("focus", () => { carregarTitulos().catch(() => {}); tsug(); });
@@ -574,11 +577,11 @@ document.addEventListener("keydown", e => {
     const ci = cod.length >= 9 ? codigoInterno(cod) : null;
     if (ci) {
       e.preventDefault(); e.stopPropagation();
-      if (e.target.tagName === "INPUT") e.target.value = e.target.value.replace(cod, "");
+      if (e.target.tagName === "INPUT") e.target.value = e.target.value.toUpperCase().replace(cod.toUpperCase(), "");
       buscarInterno(ci, true);
     } else if (cod.length >= 8 && /^\d+$/.test(cod) && e.target.id !== "buscaEan") {
       e.preventDefault(); e.stopPropagation();
-      if (e.target.tagName === "INPUT") e.target.value = e.target.value.replace(cod, "");
+      if (e.target.tagName === "INPUT") e.target.value = e.target.value.toUpperCase().replace(cod.toUpperCase(), "");
       buscarEan(cod, true);
     }
     return;
@@ -587,6 +590,15 @@ document.addEventListener("keydown", e => {
   else if (e.key.length === 1) leitor.buf = "";
 }, true);
 
+// o que é digitado já vira MAIÚSCULA (mantém o cursor no lugar). Registrado antes dos outros "input".
+function maiusculas(el){
+  if (!el) return;
+  el.addEventListener("input", () => {
+    const v = el.value, u = v.toUpperCase(); if (v === u) return;
+    const a = el.selectionStart, b = el.selectionEnd; el.value = u;
+    try { el.setSelectionRange(a, b); } catch(e) {}
+  });
+}
 let buscaSeq = 0;
 const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao";
 const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
@@ -2104,7 +2116,7 @@ function extrasCatalogo(){
     <div class="grade2" style="font-size:14px">
       <div><b>Vem do catálogo</b> (o catálogo manda): título, referência, grupo, endereço, descrição, aplicações, marcas e códigos, EAN, fotos, itens relacionados e ativo/desativado.</div>
       <div><b>Fica do sistema</b> (não é mexido): preço, dados fiscais, código interno da etiqueta, marca ativa para venda. Um EAN só é trocado quando o catálogo tem um.</div></div>
-    ${c ? `<div class="muted">Última atualização: ${new Date(c.em).toLocaleString("pt-BR")} · ${esc(c.origem || "")} · ${c.novos || 0} novos, ${c.alterados || 0} alterados, ${c.removidos || 0} desativados.</div>` : `<div class="muted">Ainda não foi feita nenhuma atualização (o sistema tem a cópia de 30/11/2026).</div>`}
+    ${c ? `<div class="muted">Última atualização: ${new Date(c.em).toLocaleString("pt-BR")} · ${esc(c.origem || "")} · ${c.novos || 0} novos, ${c.alterados || 0} alterados, ${c.removidos || 0} apagados no catálogo.</div>` : `<div class="muted">Ainda não foi feita nenhuma atualização (o sistema tem a cópia de 30/11/2026).</div>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn p" onclick="sincVerificar('drive')">🔄 Verificar mudanças no catálogo</button>
       <label class="btn" style="cursor:pointer">📦 Usar um arquivo de backup<input type="file" accept=".zip,.json" style="display:none" onchange="if(this.files[0])sincVerificar('backup',this.files[0])"></label></div>
@@ -2127,11 +2139,7 @@ async function sincVerificar(fonte, arquivo){
     }
     const noCat = new Set(conv.map(p => p.cid));
     let removidos = Object.keys(ass).filter(cid => !noCat.has(cid));
-    if (removidos.length) { // só os que ainda estão ativos no sistema
-      const ativosRem = new Set();
-      for (let i = 0; i < removidos.length; i += 500) { const { data } = await sb.from("itens").select("catalogo_id,ativo,desativado_em_estoque").in("catalogo_id", removidos.slice(i, i + 500)); (data || []).forEach(r => { if (r.ativo || r.desativado_em_estoque) ativosRem.add(r.catalogo_id); }); }
-      removidos = removidos.filter(c => ativosRem.has(c));
-    }
+    // (os já marcados como apagados não vêm em sinc_assinaturas)
     // relacionados: compara os pares (menor_maior)
     const { data: relDb } = await sb.rpc("sinc_relacionados_atuais");
     const parCat = new Set(cat.rel.filter(p => p && p[0] && p[1] && p[0] !== p[1]).map(p => [p[0], p[1]].sort().join("_")));
@@ -2158,7 +2166,7 @@ function sincPrevia(){
     <div class="grade2">
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.novos.length}</b> itens novos${lista(s.novos)}</div>
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.alterados.length}</b> itens alterados${lista(s.alterados)}</div>
-      <div class="card" style="padding:12px"><b style="font-size:22px">${s.removidos.length}</b> saíram do catálogo <span class="muted">(ficam desativados no sistema, não são apagados)</span>${lista(s.removidos.map(cid => ({ cid, t: "" })))}</div>
+      <div class="card" style="padding:12px"><b style="font-size:22px">${s.removidos.length}</b> apagados no catálogo <span class="muted">(somem das buscas do sistema; não são apagados do banco, para manter vendas e orçamentos antigos)</span>${lista(s.removidos.map(cid => ({ cid, t: "" })))}</div>
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.desat.length}</b> vão ficar <b>desativados</b> · <b style="font-size:22px">${s.ativ.length}</b> vão ficar <b>ativos</b>
         <div class="muted" style="font-size:12px">Segue o catálogo: título com "~" conta como desativado, a não ser que tenha sido ativado no catálogo.</div>${lista(s.desat, 6)}</div>
     </div>
@@ -2198,8 +2206,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 31;
+const VERSAO = 32;
 const VERSOES = [
+  [32, "30/12/2026", "Campos de busca (título, código e EAN) sempre em MAIÚSCULA. Item apagado no catálogo some das buscas do sistema na próxima atualização (não é apagado do banco; vendas e orçamentos antigos continuam). Se voltar no catálogo, volta no sistema."],
   [31, "30/12/2026", "Busca por título igual ao catálogo: busca a cada letra, lista de tipos de peça com a quantidade (setas + Enter para escolher) e botão de título GERAL/DETALHADO dentro do campo."],
   [30, "30/12/2026", "O sistema não grava mais nada no catálogo. Novo botão Exportar EANs (Extras › Atualizar do catálogo): gera um lote .zip com os EANs cadastrados no sistema, para importar no catálogo com Mesclar."],
   [29, "30/12/2026", "Leitura dos EANs do catálogo nos formatos antigos (MARCA: EAN e MARCA: CÓD 1: EAN / CÓD 2: EAN na mesma linha). Código igual em duas marcas (ex.: YMAX e MAGNETI MARELLI) não é adivinhado: o EAN só vai para a marca se ela estiver escrita (MARCA: CÓDIGO: EAN); senão fica nas observações do item."],
