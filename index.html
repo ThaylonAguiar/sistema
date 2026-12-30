@@ -1999,8 +1999,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 25;
+const VERSAO = 26;
 const VERSOES = [
+  [26, "30/12/2026", "CEST: quando a tabela de CEST ainda não foi importada, o campo vira texto para digitar (antes travava em \"escolha o NCM primeiro\")."],
   [25, "30/12/2026", "EAN fora do padrão marcado no carrinho e lista \"Antes de emitir, corrija\" (a emissão não vai sair com EAN quebrado). Atualizar do catálogo: relacionados corrigidos e comparados na prévia."],
   [24, "30/12/2026", "Número da versão no menu, aviso de versão nova e esta lista. Atualizar do catálogo: EAN fora do formato não trava mais (vai para as observações do item)."],
   [23, "29/12/2026", "Fotos: usa primeiro as fotos que o catálogo já baixou no navegador; sem login mostra as que já estão no PC."],
@@ -2388,7 +2389,7 @@ async function carregarCest(ncm){
   if (d.length !== 8) return;
   if (S.cestTotal === undefined) { const { count } = await sb.from("cest_ncm").select("cest", { count: "exact", head: true }); S.cestTotal = count || 0; }
   const { data, error } = await sb.rpc("cest_do_ncm", { p_ncm: d }); if (seq !== cestSeq) return;
-  if (error || !S.cestTotal) { el.outerHTML = `<input class="inp cest-campo" id="${el.id}" inputmode="numeric" maxlength="9" value="${fmtCest(atual)}" oninput="this.value=fmtCest(this.value)">`; return; }
+  if (error || !S.cestTotal) { el.outerHTML = `<input class="inp cest-campo" id="${el.id}" inputmode="numeric" maxlength="9" placeholder="tabela de CEST não carregada: digite" value="${fmtCest(escolhido || salvo)}" oninput="this.value=fmtCest(this.value)">`; return; }
   const L = data || [];
   // mantém a escolha se ainda vale para o NCM; senão, o CEST gravado (com aviso se não for deste NCM)
   const atual = L.some(c => c.cest === escolhido) ? escolhido : salvo, tem = L.some(c => c.cest === atual);
