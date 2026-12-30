@@ -786,7 +786,7 @@ function renderCat(){
     });
   } else html = CAT.lista.map(linha).join("");
   $("#catLista").innerHTML = html || `<div class="muted" style="padding:14px">Nenhum item encontrado.</div>`;
-  if (CAT.aberto) { const b = document.querySelector("#catDet .foto"); if (b && fotoToken()) mostrarFoto(b); }
+  if (CAT.aberto) { const b = document.querySelector("#catDet .foto"); if (b) mostrarFoto(b); }
 }
 async function abrirCatItem(id){
   if (CAT.aberto && CAT.aberto.id === id) { CAT.aberto = null; renderCat(); return; }
@@ -809,7 +809,7 @@ function detalheCat(it){
   const fotos = it.item_fotos.map(f => f.drive_id);
   return `<div class="cat-det">
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
-      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? (fotoToken() ? "Carregando foto…" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`) : "Sem foto"}</div>
+      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? "Carregando foto…" : "Sem foto"}</div>
       <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px">
         <button class="btn p" onclick="fecharCatalogo();mostrarItemNaBusca('${it.id}')">Ver valores na venda →</button>
         ${it.observacoes ? `<div class="muted" style="white-space:pre-wrap;font-size:13px">${esc(it.observacoes)}</div>` : ""}
@@ -865,7 +865,7 @@ function renderItem(){
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="fecharItem()">← Voltar aos resultados</button>
       ${ger ? `<button class="btn s" onclick="S.editFiscal=!S.editFiscal;renderItem()">${S.editFiscal ? "Fechar dados fiscais" : "Dados fiscais do item"}</button>` : ""}</div>
     <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
-      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? (fotoToken() ? "Carregando foto…" : `<button class="btn s" onclick="pedirGoogle(false)">Mostrar foto</button>`) : "Sem foto"}</div>
+      <div class="foto" data-fotos='${esc(JSON.stringify(fotos))}' data-i="0">${fotos.length ? "Carregando foto…" : "Sem foto"}</div>
       <div style="flex:1 1 280px;min-width:0">
         <div style="font-size:20px;font-weight:700;line-height:1.25">${esc(it.titulo)}</div>
         <div class="muted" style="margin-top:4px">Ref. ${esc(it.referencia)}${it.grupo ? " · " + esc(it.grupo) : ""}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}${it.endereco ? " · Local: " + esc(it.endereco) : ""}</div>
@@ -893,7 +893,7 @@ function renderItem(){
     ${S.aba === "rel" ? (it.relacionados.length ? `<div>${it.relacionados.map(r => `<button class="res-item" onclick="abrirItem('${r.id}')"><span class="t"><b>${esc(r.titulo)}</b><span>Ref. ${esc(r.referencia)}</span></span></button>`).join("")}</div>` : `<div class="muted">Nenhum item relacionado.</div>`) : ""}
     ${S.aba === "obs" ? `<div style="white-space:pre-wrap;font-size:14px;background:#F7F9FB;border-radius:8px;padding:12px">${esc(it.observacoes)}</div>` : ""}
   </div>`;
-  if (fotos.length && fotoToken()) mostrarFoto($("#boxItem .foto"));
+  if (fotos.length) mostrarFoto($("#boxItem .foto"));
 }
 async function salvarMarca(id, campo, v){
   let val = v;
@@ -2425,6 +2425,8 @@ function pedirGoogle(silencioso){
 const urlFoto = {};
 async function baixarFoto(id){
   if (urlFoto[id]) return urlFoto[id];
+  // 1º: a foto que o catálogo já baixou neste navegador (mesmo site; só leitura)
+  try { const cat = await caches.open("fotos"), hit = await cat.match("/_blob/" + id); if (hit && hit.ok) return urlFoto[id] = URL.createObjectURL(await hit.blob()); } catch(e){}
   const t = fotoToken(); if (!t) return null;
   try {
     const cache = await caches.open("fotos-sistema"); let r = await cache.match("/foto/" + id);
