@@ -1,0 +1,1 @@
+-- 023 (30/12/2026): sinc_relacionados grava least/greatest (CHECK a<b); sinc_relacionados_atuais() para a prévia

@@ -705,11 +705,11 @@ const PISCOFINS_CST = [["49","49 · Outras operações de saída"],["99","99 · 
 /* ---------- carrinho sempre com o preço e o fiscal atuais ---------- */
 async function atualizarCarrinho(){
   const V = S.venda; if (!V.itens.length) return;
-  const { data } = await sb.from("item_marcas").select("id,preco_venda,itens(ncm,cest,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
+  const { data } = await sb.from("item_marcas").select("id,preco_venda,gtin,itens(ncm,cest,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
   let mudou = false;
   (data || []).forEach(m => V.itens.filter(l => l.marca_id === m.id).forEach(l => {
     const ok = fiscalCompleto(m.itens);
-    if (l.preco !== m.preco_venda || l.fiscalOk !== ok) { l.preco = m.preco_venda; l.fiscalOk = ok; mudou = true; }
+    if (l.preco !== m.preco_venda || l.fiscalOk !== ok || (l.gtin || "") !== (m.gtin || "")) { l.preco = m.preco_venda; l.fiscalOk = ok; l.gtin = m.gtin || ""; mudou = true; }
   }));
   if (mudou) { salvarVenda(); if ($("#linhas")) { renderLinhas(); renderLateral(); } }
 }
@@ -982,7 +982,7 @@ function addItem(itemId, marcaId){
   const ex = S.venda.itens.find(x => x.marca_id === marcaId);
   if (ex) ex.qtd += q;
   else S.venda.itens.push({ marca_id: marcaId, item_id: it.id, titulo: it.titulo, marca: m.marca, codigo: m.codigo, preco: m.preco_venda, qtd: q, desc: 0,
-    fiscalOk: fiscalCompleto(it) });
+    fiscalOk: fiscalCompleto(it), gtin: m.gtin || "" });
   S.qtdMarca[marcaId] = 1; const e = document.getElementById("qm_" + marcaId); if (e) e.textContent = 1;
   salvarVenda(); renderLinhas(); renderLateral();
   toast(`${m.marca} ${m.codigo || ""} adicionado à venda`);
@@ -992,7 +992,7 @@ function renderLinhas(){
   const V = S.venda, porItem = V.descModo === "item";
   $("#linhas").innerHTML = !V.itens.length ? `<div class="muted" style="padding:14px 0;font-size:14px">Nenhum item. Busque um item, escolha a marca e a quantidade.</div>` :
   `<div class="scr"><table><tr><th>Item</th><th>Marca · código</th><th>Qtd.</th><th>Unit.</th>${porItem ? "<th>Desc. %</th>" : ""}<th>Subtotal</th><th></th></tr>
-  ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST no item">fiscal</span>' : ""}</td>
+  ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST no item">fiscal</span>' : ""}${l.gtin && !gtinValido(l.gtin) ? ` <span class="tag d" title="EAN ${esc(l.gtin)} fora do padrão: corrija na ficha do item (ou apague: sai como SEM GTIN)">EAN inválido</span>` : ""}</td>
     <td>${esc(l.marca)} · <span class="num">${esc(l.codigo || "")}</span></td>
     <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="mudaQtd(${i},-1)">−</button><span class="num">${l.qtd}</span><button class="btn s" aria-label="Aumentar" onclick="mudaQtd(${i},1)">+</button></div></td>
     <td class="num">${l.preco == null ? '<span class="tag w">sem preço</span>' : brl(l.preco)}</td>
@@ -1069,6 +1069,7 @@ function renderLateral(){
     ${troco > 0 ? `<div class="linha" style="font-weight:700;font-size:16px"><span>Troco</span><span class="num">${brl(troco)}</span></div>` : ""}
     ${semPreco ? `<div class="muted" style="color:#7A4E00">Há item sem preço: defina o valor antes de finalizar.</div>` : ""}
     ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Vai precisar disso para emitir a nota.</div>` : ""}
+    ${V.doc !== "Pedido sem nota" && problemasNota(V).length ? `<div class="msg" style="font-size:13px;border-color:#E8B4B4;background:#FBEAEA">Antes de emitir a ${esc(V.doc)}, corrija:<ul style="margin:4px 0 0 18px">${problemasNota(V).map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
     <button class="btn p" style="width:100%;margin-top:6px" ${cx ? "" : "disabled"} onclick="finalizarVenda()">Finalizar venda</button>
     <div class="muted" style="font-size:12px;text-align:center">${V.doc === "Pedido sem nota" ? "Grava a venda no caixa, sem nota." : "Grava a venda no caixa. A emissão da " + V.doc + " será ligada na próxima etapa."}</div>
     <button class="btn" style="width:100%" onclick="abrirSalvarOrc()">${V.orcamentoId ? `Atualizar orçamento nº ${V.orcamentoNumero}` : "Salvar como orçamento"}</button>
@@ -1091,6 +1092,17 @@ function limparVenda(){
   S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral(); abrirModalCliente();
 }
 let finalizando = false;
+/* Conferência antes de emitir nota (igual ao sistema atual da loja): aponta o item e impede a emissão.
+   Na emissão: se problemasNota(venda).length, não envia para a SEFAZ. */
+function problemasNota(V){
+  const L = [];
+  V.itens.forEach(l => {
+    const nome = `${l.titulo} (${l.marca}${l.codigo ? " " + l.codigo : ""})`;
+    if (l.gtin && !gtinValido(l.gtin)) L.push(`${nome}: EAN ${l.gtin} fora do padrão. Corrija o EAN ou apague (sem EAN a nota sai como "SEM GTIN").`);
+    if (!l.fiscalOk) L.push(`${nome}: dados fiscais incompletos (NCM, operação, CFOP ou CEST).`);
+  });
+  return L;
+}
 async function finalizarVenda(){
   if (finalizando) return;
   const V = S.venda, t = totais(), pg = pagamentos(), pago = pg.reduce((s, p) => s + p.valor, 0);
@@ -1923,18 +1935,28 @@ async function sincVerificar(fonte, arquivo){
       if (!h) { novos.push(p); continue; }
       if (h !== await sha256(catAssinatura(p))) alterados.push(p);
     }
-    const noCat = new Set(conv.map(p => p.cid)), removidos = Object.keys(ass).filter(cid => !noCat.has(cid));
+    const noCat = new Set(conv.map(p => p.cid));
+    let removidos = Object.keys(ass).filter(cid => !noCat.has(cid));
+    if (removidos.length) { // só os que ainda estão ativos no sistema
+      const ativosRem = new Set();
+      for (let i = 0; i < removidos.length; i += 500) { const { data } = await sb.from("itens").select("catalogo_id,ativo,desativado_em_estoque").in("catalogo_id", removidos.slice(i, i + 500)); (data || []).forEach(r => { if (r.ativo || r.desativado_em_estoque) ativosRem.add(r.catalogo_id); }); }
+      removidos = removidos.filter(c => ativosRem.has(c));
+    }
+    // relacionados: compara os pares (menor_maior)
+    const { data: relDb } = await sb.rpc("sinc_relacionados_atuais");
+    const parCat = new Set(cat.rel.filter(p => p && p[0] && p[1] && p[0] !== p[1]).map(p => [p[0], p[1]].sort().join("_")));
+    const parDb = new Set(relDb || []), relMudou = [...parCat].filter(k => !parDb.has(k)).length + [...parDb].filter(k => !parCat.has(k)).length;
     // quantos mudam de ativo para desativado e vice-versa (para conferir antes)
     const ids = alterados.map(p => p.cid), estado = {};
     for (let i = 0; i < ids.length; i += 500) { const { data } = await sb.from("itens").select("catalogo_id,ativo").in("catalogo_id", ids.slice(i, i + 500)); (data || []).forEach(r => estado[r.catalogo_id] = r.ativo); }
     alterados.forEach(p => { if (estado[p.cid] && !p.ativo) desat.push(p); else if (estado[p.cid] === false && p.ativo) ativ.push(p); });
-    S.sinc = { cat, conv, novos, alterados, removidos, desat, ativ };
+    S.sinc = { cat, conv, novos, alterados, removidos, desat, ativ, relMudou };
     sincPrevia();
   } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))}</div>`; }
 }
 function sincPrevia(){
   const s = S.sinc, lista = (L, n = 12) => L.length ? `<ul style="margin:4px 0 0 18px;font-size:13px">${L.slice(0, n).map(p => `<li>${esc(p.cid)}${p.t ? " · " + esc(p.t) : ""}</li>`).join("")}${L.length > n ? `<li class="muted">e mais ${L.length - n}…</li>` : ""}</ul>` : "";
-  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length;
+  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length && !s.relMudou;
   $("#sincCont").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borda);padding-top:12px">
     <div class="muted">${esc(s.cat.origem)} · ${s.cat.itens.length.toLocaleString("pt-BR")} itens no catálogo · ${s.cat.rel.length} relacionados</div>
     ${nada ? `<div class="msg">✓ O sistema já está igual ao catálogo. Nada para atualizar.</div>` : `
@@ -1945,6 +1967,7 @@ function sincPrevia(){
       <div class="card" style="padding:12px"><b style="font-size:22px">${s.desat.length}</b> vão ficar <b>desativados</b> · <b style="font-size:22px">${s.ativ.length}</b> vão ficar <b>ativos</b>
         <div class="muted" style="font-size:12px">Segue o catálogo: título com "~" conta como desativado, a não ser que tenha sido ativado no catálogo.</div>${lista(s.desat, 6)}</div>
     </div>
+    ${s.relMudou ? `<div class="muted">Itens relacionados: ${s.relMudou} par(es) diferente(s) do catálogo — serão atualizados.</div>` : ""}
     <div class="muted" style="font-size:13px">Preço, dados fiscais e código interno não mudam. Itens novos recebem os dados fiscais do tipo de peça (se o tipo já estiver definido).</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="sincAplicar()">Aplicar estas mudanças</button><button class="btn" onclick="S.sinc=null;$('#sincCont').innerHTML=''">Cancelar</button></div>`}
   </div>`;
@@ -1976,8 +1999,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 24;
+const VERSAO = 25;
 const VERSOES = [
+  [25, "30/12/2026", "EAN fora do padrão marcado no carrinho e lista \"Antes de emitir, corrija\" (a emissão não vai sair com EAN quebrado). Atualizar do catálogo: relacionados corrigidos e comparados na prévia."],
   [24, "30/12/2026", "Número da versão no menu, aviso de versão nova e esta lista. Atualizar do catálogo: EAN fora do formato não trava mais (vai para as observações do item)."],
   [23, "29/12/2026", "Fotos: usa primeiro as fotos que o catálogo já baixou no navegador; sem login mostra as que já estão no PC."],
   [22, "29/12/2026", "Atualizar do catálogo (Extras): lê o catálogo pelo Google Drive ou por backup, mostra a prévia e aplica sem mexer em preço, fiscal e código interno."],
