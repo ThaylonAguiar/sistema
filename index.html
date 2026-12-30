@@ -933,7 +933,7 @@ function formFiscal(it){
       <label class="${S.config.controla_estoque ? "" : "oculto"}">Estoque máximo<input class="inp" id="fMax" type="number" min="0" value="${it.estoque_max ?? ""}"></label>
     </div>
     <label style="flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--texto)" class="${S.config.controla_estoque ? "" : "oculto"}"><input type="checkbox" id="fCtrl" ${it.controla_estoque ? "checked" : ""}> Contar o estoque deste item (desmarque para lâmpadas, fusíveis…)</label>
-    <div class="muted" style="font-size:12px">CST IBS/CBS e cClassTrib: obrigatórios no Simples a partir de 04/01/2027. Em branco, vale o padrão da loja (Extras › Fiscal).</div>
+    <div class="muted" style="font-size:12px">CST IBS/CBS e cClassTrib: obrigatórios no Simples a partir de 01/03/2027. Em branco, vale o padrão da loja (Extras › Fiscal).</div>
     <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados próprios deste item</button>
       <span class="muted">Valores, EAN e observações de cada marca ficam na aba "Marcas e códigos".</span></div>
@@ -1991,7 +1991,7 @@ async function extrasFiscal(alvo){
       <div><b>Operação (CSOSN)</b>: no Simples, <b>102</b> (tributada pelo Simples Nacional sem permissão de crédito) serve para quase tudo; é o padrão da loja. Mude só se o contador orientar outro para algum tipo.</div>
       <div><b>CFOP</b>: sai sozinho da operação. Com 102 → 5102 (venda dentro de GO) / 6102 (fora de GO).</div>
       <div><b>Fixos da loja</b> (iguais ao sistema atual): PIS 99, COFINS 99, IPI 53 (saída não tributada) com enquadramento 999, origem 0 (nacional), unidade UN.</div>
-      <div><b>IBS/CBS, cClassTrib, regime do IBS/CBS e atividade do Simples</b>: campos novos da reforma, obrigatórios a partir de 04/01/2027. São da empresa (um valor para tudo); peça ao contador.</div>
+      <div><b>IBS/CBS, cClassTrib, regime do IBS/CBS e atividade do Simples</b>: campos novos da reforma, obrigatórios a partir de 01/03/2027. São da empresa (um valor para tudo); peça ao contador.</div>
     </div>
   </details>
 
@@ -2127,7 +2127,7 @@ function exportarFiscalContador(){
   L.push(["CFOP com operação 500 (dentro/fora)", c.cfop_st_dentro + " / " + c.cfop_st_fora]);
   L.push(["IPI situação tributária", c.ipi_cst]); L.push(["IPI enquadramento", c.ipi_cenq]);
   L.push(["CST PIS", c.pis_cst]); L.push(["CST COFINS", c.cofins_cst]);
-  L.push(["CST IBS/CBS (a partir de 04/01/2027)", c.cst_ibscbs]); L.push(["cClassTrib (a partir de 04/01/2027)", c.cclasstrib]);
+  L.push(["CST IBS/CBS (a partir de 01/03/2027)", c.cst_ibscbs]); L.push(["cClassTrib (a partir de 01/03/2027)", c.cclasstrib]);
   L.push(["Regime do IBS/CBS - tpRegimeIBSCBS (NT 2026.005)", c.tp_regime_ibscbs]); L.push(["Atividade do Simples - cAtivSN (NT 2026.005)", c.cativsn]);
   L.push([]); L.push(["Empresa do Simples Nacional (CRT 1), varejo de autopeças, Cidade Ocidental - GO. Gerado em " + new Date().toLocaleString("pt-BR")]);
   const csv = "﻿" + L.map(l => l.map(cel).join(";")).join("\r\n");
