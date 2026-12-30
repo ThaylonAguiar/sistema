@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0B5A8E"/>
+  <text x="256" y="300" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-style="italic" font-size="230" fill="#fff">MP</text>
+  <rect x="96" y="360" width="320" height="44" rx="22" fill="#fff" opacity=".9"/>
+</svg>
