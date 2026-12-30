@@ -1,0 +1,8 @@
+-- 020_sinc_catalogo (29/12/2026): atualizar do catálogo (o catálogo só é lido)
+-- sinc_assinatura_texto(itens) / sinc_assinaturas(): {catalogo_id: sha256} para saber o que mudou
+-- sinc_catalogo_lote(p jsonb): grava itens (novos/alterados) preservando preço, custo, estoque, fiscal, código interno, ativo da marca;
+--   marcas casadas por marca+código (ou código normalizado); marcas que saíram: apaga, ou desativa se têm venda/orçamento/estoque;
+--   aplicações e fotos substituídas
+-- sinc_catalogo_removidos(text[]): itens fora do catálogo ficam desativados
+-- sinc_relacionados(jsonb): substitui os relacionados
+-- config.catalogo_sinc: resumo da última atualização

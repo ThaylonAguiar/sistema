@@ -1758,6 +1758,218 @@ async function buscarInterno(ci, adicionar){
   return true;
 }
 
+/* ============================== ATUALIZAR DO CATÁLOGO ============================== */
+/* O catálogo não é alterado: o sistema só lê (base fixa do site + dados do Google Drive, ou um backup).
+   Leitor de descrição copiado do catálogo (parse/cdPush), para sair igual ao que o catálogo mostra. */
+function catCdPush(a,b,v){if(!String(v).trim()&&/^C[\u00d3O]DIGOS?$/i.test(String(b).normalize("NFC").trim()))return;if(!/[(\[]/.test(v)){a.cods.push([b,v]);return}let d=0,cur="";const tk=[];for(const ch of v){if(ch=="("||ch=="[")d++;else if((ch==")"||ch=="]")&&d>0)d--;if(!d&&(ch==","||ch==";")){tk.push(cur);cur=""}else cur+=ch}tk.push(cur);const cs=[],nt={};tk.forEach(t=>{t=t.trim();if(!t)return;const ns=[],c=t.replace(/\s*[(\[]([^)\]]*)[)\]]/g,(m,n)=>{n=n.trim();if(n)ns.push(n);return""}).trim();if(c){cs.push(c);if(ns.length)nt[c]=ns.join("; ")}else if(ns.length&&cs.length){const l=cs[cs.length-1];nt[l]=(nt[l]?nt[l]+"; ":"")+ns.join("; ")}});const r=[b,cs.join(", ")];if(Object.keys(nt).length)r.nt=nt;a.cods.push(r)}
+function catParse(x){
+ if(x._a)return x._a;const a={apps:[],cods:[],notes:[],eans:[]};let mode="a",ma="",stk=false,lm=null;const expMo=mo=>{if(mo.indexOf(",")<0||/[()]/.test(mo))return[mo];const E=/\d\.\d/,i=mo.search(E);if(i<0){const q0=mo.split(",").map(z=>z.trim()).filter(Boolean);if(q0.length<2||q0.some(z=>z.split(/\s+/).length>4)||/\bMOTOR\b/i.test(mo))return[mo];let pf="";return q0.map(z=>{const w=z.split(/\s+/);if(w.length==1&&/^\d[\dA-Z\-]*$/.test(w[0])&&pf)return pf+" "+z;pf=w.length>1?w.slice(0,-1).join(" "):"";return z})}const pre=mo.slice(0,i).trimEnd(),ps=mo.slice(i).split(",").map(z=>z.trim()).filter(Boolean);if(ps.length>1&&ps.every(z=>/^\d\.\d/.test(z)))return ps.map(z=>(pre?pre+" ":"")+z);
+  const qs=mo.split(",").map(z=>z.trim()).filter(Boolean);if(qs.length<2)return[mo];const nm=z=>/^[A-Za-z\u00c0-\u00ff]{3}/.test(z);
+  const ls=qs[qs.length-1],li=ls.search(E);if(li>0&&nm(ls)&&qs.slice(0,-1).every(z=>nm(z)&&!E.test(z))){const sf=ls.slice(li);return qs.slice(0,-1).map(z=>z+" "+sf).concat([ls])}
+  let cur="";const out=[];for(const z of qs){if(/^\d\.\d/.test(z)){if(!cur)return[mo];out.push(cur+" "+z)}else{const k=z.search(E);if(k<=0||!nm(z))return[mo];cur=z.slice(0,k).trimEnd();out.push(z)}}return out};
+ const y2=s=>/^\d{4}$/.test(s)?+s:/^\d{2}$/.test(s)?(+s>35?1900:2000)+ +s:0,eadd=(br,v)=>{const g=String(v).split(/[\s,;\/]+/).filter(z=>/^\d{8,14}$/.test(z));g.forEach(z=>{if(!a.eans.some(q=>q[1]==z))a.eans.push([br||"",z])});return g.length>0};
+ x.d.split(/\r?\n/).forEach((l,_ix)=>{const _n0=a.apps.length,_c0=a.cods.length;((l)=>{l=l.trim();if(!l)return;if(!/^(?:\d{4}|X{4}|\?{4})\s*>/.test(l))lm=null;
+  if(/^EANS?(?:[ \t:]|$)/i.test(l)){mode="e";const rs=l.replace(/^EANS?\s*:?\s*/i,"");if(rs){const m=rs.match(/^(?:(.*?)\s*[:\-]?\s+)?([\d][\d\s,;\/]*)$/);if(m)eadd((m[1]||"").trim(),m[2]);else if(!/\d/.test(rs))a.notes.push(rs)}return}
+  if(mode=="e"){const m=l.match(/^(?:(.*?)\s*[:\-]?\s+)?([\d][\d\s,;\/]*)$/)||l.match(/^(.*?)\s*:\s*([\d][\d\s,;\/]*)$/);if(m&&eadd((m[1]||"").trim(),m[2]))return;mode="c"}
+  if(/^OBSERVA[ÇC][ÃA]O\s*:?(?:\s|$)/i.test(l)){mode="o";ma="";const r=l.replace(/^OBSERVA[ÇC][ÃA]O\s*:?\s*/i,"");if(r)a.notes.push(r);return}
+  if(stk){if(/^C[ÓO]DIGOS?\s*:?\s*$/i.test(l)){stk=false;mode="a"}else{a.notes.push(l);return}}
+  if(mode=="o"){if(/^#/.test(l)||/^[^#:]+:$/.test(l))mode="a";else{a.notes.push(l);return}}
+  if(/^C[ÓO]DIGOS?(?:[ \t:]|$)/i.test(l)&&!/:\s*$/.test(l.replace(/^C[ÓO]DIGOS?\s*:?\s*/i,"")||"x")){mode="c";const rs=l.replace(/^C[ÓO]DIGOS?\s*:?\s*/i,"");if(rs)catCdPush(a,"CÓDIGOS",rs);return}
+  if(mode=="c"&&/^[^:]+:\s*$/.test(l)){mode="o";stk=true;a.notes.push(l);return}
+  if(mode=="c"){const i=l.indexOf(":");if(i>0){const v=l.slice(i+1).trim();if(/^\d{12,14}(?:[\s,;]+\d{12,14})*$/.test(v)){eadd(l.slice(0,i).trim(),v);return}catCdPush(a,l.slice(0,i).toUpperCase(),v.toUpperCase())}else a.notes.push(l);return}
+  if(/^(?:\d{4}|X{4}|\?{4})\s*>\s*(?:\d{4}|X+)(?:\s|$)/.test(l)&&a.apps.length){const k=l.match(/^(\d{4}|X{4}|\?{4})\s*>\s*(\d{4}|X+)\s*(.*)$/),pv=a.apps[a.apps.length-1];(lm||[pv.mo]).forEach(mo=>a.apps.push({ma:pv.ma,mo,de:+k[1]||0,at:/^\d/.test(k[2])?+k[2]:9999,ob:k[3]}));return}
+  if(l[0]=="#"){const m=l.match(/^#\s*(.*?)\s+(\d{4}|X{4}|\?{4})\s*>\s*(\d{4}|X+)\s*(.*)$/);
+   if(m){const rs=[[+m[2]||0,/^\d/.test(m[3])?+m[3]:9999]];let ob=m[4],k;while(k=ob.match(/^\|\s*(\d{4}|X{4}|\?{4})\s*>\s*(\d{4}|X+)\s*(.*)$/)){rs.push([+k[1]||0,/^\d/.test(k[2])?+k[2]:9999]);ob=k[3]}const mos=expMo(m[1]);lm=mos.length>1?mos:null;rs.forEach(r=>mos.forEach(mo=>a.apps.push({ma,mo,de:r[0],at:r[1],ob})))}
+   else{const mos=expMo(l.slice(1).trim());lm=mos.length>1?mos:null;mos.forEach(mo=>a.apps.push({ma,mo,de:0,at:9999,ob:""}))}return}
+  const n=l.match(/^(.*?)\s+(\d{4}|X{4}|\?{4})\s*>\s*(\d{4}|X+)\s*(.*)$/);if(n&&!/:$/.test(l)){a.apps.push({ma,mo:n[1].replace(/^[-\s]+/,""),de:+n[2]||0,at:/^\d/.test(n[3])?+n[3]:9999,ob:n[4]});return}
+  if(/^[^#:]+:$/.test(l)){ma=/^(OBSERVA|INFORMA|INFO\b|DESCRI|NOTA|ATEN)/i.test(l)?"":l.slice(0,-1);return}
+  if(ma&&!/[:#]/.test(l)&&l.length<=70){const g=l.match(/^(.*?)\s+(\d{2}|\d{4})\s*\/\s*(\d{2}|\d{4}|\.{2,3}|…|X+|\?+)\s*(.*)$/);if(g){a.apps.push({ma,mo:g[1].replace(/^[-\s]+/,""),de:y2(g[2]),at:/^\d/.test(g[3])?y2(g[3]):9999,ob:g[4]});return}if(!/[.!?]$/.test(l)){a.apps.push({ma,mo:l.replace(/^[-\s]+/,""),de:0,at:9999,ob:""});return}}
+  a.notes.push(l)})(l);for(let _i=_n0;_i<a.apps.length;_i++){a.apps[_i].li=_ix;a.apps[_i].k=a.apps.length-_n0}for(let _i=_c0;_i<a.cods.length;_i++)a.cods[_i].li=_ix});
+ const CO=new Intl.Collator('pt',{sensitivity:'base',numeric:true});const RB=z=>String(z||'').replace(/^\ud83e\udd16\s*/,'');a.apps.sort((p,q)=>CO.compare(p.ma||'',q.ma||'')||CO.compare(RB(p.mo),RB(q.mo)));
+ return x._a=a}
+
+const CAT_URL = "https://thaylonaguiar.github.io/";
+const CAT_PASTA = "Catalogo Menor Preco (app)", CAT_ARQ = "catalogo-dados.json";
+function catNorm(s){ return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); }
+function catRk(r){ return catNorm(r).replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, ""); }
+function tokenGoogle(){
+  return new Promise((ok, no) => {
+    const t = fotoToken(); if (t) return ok(t);
+    if (!window.google || !google.accounts) return no(new Error("O login do Google ainda não carregou. Espere uns segundos e tente de novo."));
+    const c = google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: "https://www.googleapis.com/auth/drive.file",
+      callback: r => { if (r.error) return no(new Error("Não foi possível entrar no Google.")); sessionStorage.setItem("gtoken", JSON.stringify({ v: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 })); try { localStorage.setItem("gfotos", "1"); } catch(e){} ok(r.access_token); },
+      error_callback: () => no(new Error("O login do Google foi fechado.")) });
+    c.requestAccessToken({ prompt: "" });
+  });
+}
+async function gdrive(t, url){
+  const r = await fetch("https://www.googleapis.com/drive/v3/" + url, { headers: { Authorization: "Bearer " + t } });
+  if (r.status === 401) { sessionStorage.removeItem("gtoken"); throw new Error("O acesso ao Google expirou. Clique de novo para entrar."); }
+  if (!r.ok) throw new Error("Google Drive respondeu " + r.status);
+  return r;
+}
+async function catBase(){
+  const r = await fetch(CAT_URL + "index.html?nocache=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("Não consegui abrir o catálogo (" + r.status + ").");
+  const s = await r.text(), i = s.indexOf("const BASE=");
+  if (i < 0) throw new Error("Não achei a base de itens dentro do catálogo. O formato do catálogo mudou: me avise.");
+  let t = s.slice(i + 11, s.indexOf("\n", i)).trim(); if (t.endsWith(";")) t = t.slice(0, -1);
+  return JSON.parse(t);
+}
+// junta base + Drive do mesmo jeito que o catálogo (build)
+async function catLerDrive(passo){
+  passo("Entrando no Google…"); const t = await tokenGoogle();
+  passo("Procurando o arquivo do catálogo no Drive…");
+  const q = s => encodeURIComponent(s);
+  const pasta = (await (await gdrive(t, `files?q=${q(`name='${CAT_PASTA}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`)).json()).files || [];
+  if (!pasta.length) throw new Error("Não achei a pasta do catálogo no seu Drive. Entre com a mesma conta Google que você usa no catálogo.");
+  const arq = (await (await gdrive(t, `files?q=${q(`name='${CAT_ARQ}' and '${pasta[0].id}' in parents and trashed=false`)}&fields=files(id,modifiedTime)&spaces=drive`)).json()).files || [];
+  if (!arq.length) throw new Error("Não achei o arquivo de dados do catálogo no Drive.");
+  passo("Baixando os dados do catálogo…");
+  const dados = ((await (await gdrive(t, `files/${arq[0].id}?alt=media`)).json()) || {}).data || {};
+  passo("Lendo a base de itens do catálogo…");
+  const B = await catBase();
+  const M = new Map();
+  B.items.forEach(a => M.set(a[0], { id: a[0], t: a[1], r: a[2], d: a[3], g: a[4], sg: a[6] || "", e: a[5] }));
+  Object.entries(dados.items || {}).forEach(([id, v]) => { if (v && v.del) M.delete(id); else if (v) M.set(id, { id, t: v.t || "", r: v.r || "", d: v.d || "", g: v.g || "", sg: v.sg || "", e: v.e || "" }); });
+  const cmm = ((dados.cls || {}).all || {}).m || {};
+  Object.keys(cmm).forEach(id => { const x = M.get(id); if (x) { x.g = cmm[id][0] || ""; x.sg = cmm[id][1] || ""; } });
+  M.forEach(x => { if (!x.g || x.g === "SEM GRUPO") { x.g = "SEM GRUPO"; x.sg = ""; } });
+  const img = {}; Object.entries(dados.img || {}).forEach(([k, v]) => { img[k] = (v && v.ids) || []; });
+  const rel = new Map(); (B.diretas || []).forEach(p => rel.set([p[0], p[1]].sort().join("_"), p));
+  Object.entries(dados.dir || {}).forEach(([k, v]) => { if (v && v.del) rel.delete(k); else if (v) rel.set(k, [v.a, v.b]); });
+  return { itens: [...M.values()], off: dados.off || {}, img, rel: [...rel.values()], origem: "Google Drive · atualizado em " + new Date(arq[0].modifiedTime).toLocaleString("pt-BR") };
+}
+async function catLerBackup(arquivo, passo){
+  passo("Abrindo o backup…");
+  let txt;
+  if (/\.zip$/i.test(arquivo.name)) {
+    if (!window.JSZip) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"; s.onload = ok; s.onerror = () => no(new Error("Não consegui carregar o leitor de .zip.")); document.head.appendChild(s); });
+    const z = await JSZip.loadAsync(arquivo), f = z.file("dados/backup_completo.json") || z.file(/backup_completo\.json$/)[0];
+    if (!f) throw new Error("Esse .zip não tem o arquivo dados/backup_completo.json. Use o backup dos dados do catálogo.");
+    txt = await f.async("string");
+  } else txt = await arquivo.text();
+  const j = JSON.parse(txt);
+  if (!Array.isArray(j.itens)) throw new Error("Esse arquivo não parece um backup do catálogo.");
+  const ov = j.overlay || {};
+  return { itens: j.itens.map(x => ({ id: x.id, t: x.t || "", r: x.r || "", d: x.d || "", g: x.g || "SEM GRUPO", sg: x.sg || "", e: x.e || "" })),
+    off: ov.off || {}, img: j.fotos || {}, rel: (j.relacionamentos || []).map(k => String(k).split("_")),
+    origem: "Backup de " + (j.gerado ? new Date(j.gerado).toLocaleString("pt-BR") : arquivo.name) };
+}
+// um item do catálogo → formato do sistema
+function catConverter(x, off, img, refCnt){
+  const a = catParse({ id: x.id, t: x.t, r: x.r, d: x.d || "" });
+  const o = off[x.id];
+  const desligado = o ? !!o.v : /^\s*~/.test(x.t || "");
+  const k = catRk(x.r), fotos = img["id_" + x.id] || img[k && refCnt[k] > 1 ? k + "__" + x.id : k] || [];
+  const marcas = [], vistos = new Set();
+  a.cods.forEach(c => {
+    const m = String(c[0] || "").replace(/\s+/g, " ").trim().toUpperCase(); if (!m) return;
+    String(c[1] || "").split(/\s*[,;]\s*/).forEach(cod => {
+      cod = cod.trim(); const chave = m + "|" + cod.toUpperCase(); if (vistos.has(chave)) return; vistos.add(chave);
+      marcas.push({ m, c: cod, gtin: "", obs: (c.nt && c.nt[cod]) || "" });
+    });
+  });
+  if (!a.cods.length && !marcas.length) { /* item sem códigos */ }
+  const cpt = s => catNorm(s).replace(/[^A-Z0-9]/g, ""), notasExtra = [];
+  a.eans.forEach(([br, ean]) => {
+    const b = String(br || "").trim().toUpperCase(), bc = cpt(b);
+    let alvo = bc && marcas.find(mm => cpt(mm.c) === bc && !mm.gtin);          // "CÓDIGO: EAN"
+    if (!alvo && b) alvo = marcas.find(mm => mm.m === b && !mm.gtin);          // "MARCA: EAN"
+    if (!alvo && !b && marcas.length === 1 && !marcas[0].gtin) alvo = marcas[0];
+    if (alvo) alvo.gtin = ean;
+    else if (b && !/\d/.test(b)) { marcas.push({ m: b, c: "", gtin: ean, obs: "" }); }
+    else notasExtra.push("EAN: " + (b ? b + ": " : "") + ean);
+  });
+  const aplic = a.apps.map(p => ({ ma: p.ma || "", mo: p.mo || "", ini: p.de ? String(p.de) : "", fim: p.at && p.at !== 9999 ? String(p.at) : "", ob: p.ob || "",
+    txt: [p.mo, p.de ? p.de + " > " + (p.at && p.at !== 9999 ? p.at : "…") : ""].filter(Boolean).join(" ") }));
+  return { cid: x.id, t: x.t || "", r: x.r || "", g: x.g === "" ? "SEM GRUPO" : x.g, sg: x.sg || "", e: x.e || "", d: x.d || "",
+    obs: [...a.notes, ...notasExtra].join("\n"), ativo: !desligado, est: !!(o && o.est), marcas, aplic, fotos: fotos.slice() };
+}
+async function sha256(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, "0")).join(""); }
+function catAssinatura(p){ return [p.t, p.r, p.g === "" ? "" : p.g, p.sg, p.e, p.d, p.ativo ? "1" : "0", p.est ? "1" : "0", p.fotos.join(",")].join("\x1f"); }
+
+/* ---------- tela ---------- */
+function extrasCatalogo(){
+  const c = S.config.catalogo_sinc;
+  $("#extrasCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-weight:700;font-size:17px">Atualizar do catálogo</div>
+    <div class="muted">O catálogo continua separado e <b>não é alterado</b>: o sistema só lê os dados dele e traz para cá o que mudou.</div>
+    <div class="grade2" style="font-size:14px">
+      <div><b>Vem do catálogo</b> (o catálogo manda): título, referência, grupo, endereço, descrição, aplicações, marcas e códigos, EAN, fotos, itens relacionados e ativo/desativado.</div>
+      <div><b>Fica do sistema</b> (não é mexido): preço, dados fiscais, código interno da etiqueta, marca ativa para venda. Um EAN só é trocado quando o catálogo tem um.</div></div>
+    ${c ? `<div class="muted">Última atualização: ${new Date(c.em).toLocaleString("pt-BR")} · ${esc(c.origem || "")} · ${c.novos || 0} novos, ${c.alterados || 0} alterados, ${c.removidos || 0} desativados.</div>` : `<div class="muted">Ainda não foi feita nenhuma atualização (o sistema tem a cópia de 30/11/2026).</div>`}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn p" onclick="sincVerificar('drive')">🔄 Verificar mudanças no catálogo</button>
+      <label class="btn" style="cursor:pointer">📦 Usar um arquivo de backup<input type="file" accept=".zip,.json" style="display:none" onchange="if(this.files[0])sincVerificar('backup',this.files[0])"></label></div>
+    <div class="muted" style="font-size:12px">Pelo catálogo: entra com a sua conta Google (a mesma do catálogo). Pelo backup: no catálogo, Backup → só os dados, e escolha o .zip aqui.</div>
+    <div id="sincCont"></div></div>`;
+}
+function sincPasso(m){ const el = $("#sincCont"); if (el) el.innerHTML = `<div class="msg">${esc(m)}</div>`; }
+async function sincVerificar(fonte, arquivo){
+  try {
+    const cat = fonte === "drive" ? await catLerDrive(sincPasso) : await catLerBackup(arquivo, sincPasso);
+    sincPasso(`Comparando ${cat.itens.length.toLocaleString("pt-BR")} itens do catálogo com o sistema…`);
+    const refCnt = {}; cat.itens.forEach(x => { const k = catRk(x.r); if (k) refCnt[k] = (refCnt[k] || 0) + 1; });
+    const conv = cat.itens.map(x => catConverter(x, cat.off, cat.img, refCnt));
+    const { data: ass, error } = await sb.rpc("sinc_assinaturas"); if (error) throw new Error(error.message);
+    const novos = [], alterados = [], ativ = [], desat = [];
+    for (const p of conv) {
+      const h = ass[p.cid];
+      if (!h) { novos.push(p); continue; }
+      if (h !== await sha256(catAssinatura(p))) alterados.push(p);
+    }
+    const noCat = new Set(conv.map(p => p.cid)), removidos = Object.keys(ass).filter(cid => !noCat.has(cid));
+    // quantos mudam de ativo para desativado e vice-versa (para conferir antes)
+    const ids = alterados.map(p => p.cid), estado = {};
+    for (let i = 0; i < ids.length; i += 500) { const { data } = await sb.from("itens").select("catalogo_id,ativo").in("catalogo_id", ids.slice(i, i + 500)); (data || []).forEach(r => estado[r.catalogo_id] = r.ativo); }
+    alterados.forEach(p => { if (estado[p.cid] && !p.ativo) desat.push(p); else if (estado[p.cid] === false && p.ativo) ativ.push(p); });
+    S.sinc = { cat, conv, novos, alterados, removidos, desat, ativ };
+    sincPrevia();
+  } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ ${esc(e.message || String(e))}</div>`; }
+}
+function sincPrevia(){
+  const s = S.sinc, lista = (L, n = 12) => L.length ? `<ul style="margin:4px 0 0 18px;font-size:13px">${L.slice(0, n).map(p => `<li>${esc(p.cid)}${p.t ? " · " + esc(p.t) : ""}</li>`).join("")}${L.length > n ? `<li class="muted">e mais ${L.length - n}…</li>` : ""}</ul>` : "";
+  const nada = !s.novos.length && !s.alterados.length && !s.removidos.length;
+  $("#sincCont").innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borda);padding-top:12px">
+    <div class="muted">${esc(s.cat.origem)} · ${s.cat.itens.length.toLocaleString("pt-BR")} itens no catálogo · ${s.cat.rel.length} relacionados</div>
+    ${nada ? `<div class="msg">✓ O sistema já está igual ao catálogo. Nada para atualizar.</div>` : `
+    <div class="grade2">
+      <div class="card" style="padding:12px"><b style="font-size:22px">${s.novos.length}</b> itens novos${lista(s.novos)}</div>
+      <div class="card" style="padding:12px"><b style="font-size:22px">${s.alterados.length}</b> itens alterados${lista(s.alterados)}</div>
+      <div class="card" style="padding:12px"><b style="font-size:22px">${s.removidos.length}</b> saíram do catálogo <span class="muted">(ficam desativados no sistema, não são apagados)</span>${lista(s.removidos.map(cid => ({ cid, t: "" })))}</div>
+      <div class="card" style="padding:12px"><b style="font-size:22px">${s.desat.length}</b> vão ficar <b>desativados</b> · <b style="font-size:22px">${s.ativ.length}</b> vão ficar <b>ativos</b>
+        <div class="muted" style="font-size:12px">Segue o catálogo: título com "~" conta como desativado, a não ser que tenha sido ativado no catálogo.</div>${lista(s.desat, 6)}</div>
+    </div>
+    <div class="muted" style="font-size:13px">Preço, dados fiscais e código interno não mudam. Itens novos recebem os dados fiscais do tipo de peça (se o tipo já estiver definido).</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="sincAplicar()">Aplicar estas mudanças</button><button class="btn" onclick="S.sinc=null;$('#sincCont').innerHTML=''">Cancelar</button></div>`}
+  </div>`;
+}
+async function sincAplicar(){
+  const s = S.sinc; if (!s) return;
+  const lote = [...s.novos, ...s.alterados], tam = 100, tot = { novos: 0, alterados: 0, marcas_novas: 0, marcas_apagadas: 0, marcas_desativadas: 0 };
+  const barra = (f, m) => { $("#sincCont").innerHTML = `<div class="msg">${esc(m)}</div><div style="height:10px;background:var(--borda);border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(f * 100)}%;background:var(--azul,#0B5A8E)"></div></div>`; };
+  try {
+    for (let i = 0; i < lote.length; i += tam) {
+      barra(i / Math.max(1, lote.length), `Gravando itens ${i + 1}–${Math.min(i + tam, lote.length)} de ${lote.length}…`);
+      const { data, error } = await sb.rpc("sinc_catalogo_lote", { p: lote.slice(i, i + tam) });
+      if (error) throw new Error(error.message === "SO_GERENTE" ? "Só o gerente pode atualizar do catálogo." : error.message);
+      Object.keys(tot).forEach(k => tot[k] += data[k] || 0);
+    }
+    barra(1, "Desativando itens que saíram do catálogo…");
+    let rem = 0; if (s.removidos.length) { const { data, error } = await sb.rpc("sinc_catalogo_removidos", { p_cids: s.removidos }); if (error) throw new Error(error.message); rem = data; }
+    barra(1, "Atualizando itens relacionados…");
+    const { data: nrel, error: er } = await sb.rpc("sinc_relacionados", { p: s.cat.rel.filter(p => p && p[0] && p[1]) }); if (er) throw new Error(er.message);
+    barra(1, "Aplicando dados fiscais nos itens novos…");
+    await sb.rpc("aplicar_perfis_titulo");
+    const resumo = { em: new Date().toISOString(), origem: s.cat.origem, novos: tot.novos, alterados: tot.alterados, removidos: rem, relacionados: nrel, marcas_novas: tot.marcas_novas, marcas_apagadas: tot.marcas_apagadas, marcas_desativadas: tot.marcas_desativadas };
+    await sb.from("config").update({ catalogo_sinc: resumo }).eq("id", true); S.config.catalogo_sinc = resumo;
+    Object.keys(itensCache).forEach(k => delete itensCache[k]); S.sinc = null;
+    extrasCatalogo();
+    $("#sincCont").innerHTML = `<div class="msg">✓ Pronto. ${tot.novos} itens novos, ${tot.alterados} alterados, ${rem} desativados (saíram do catálogo), ${nrel} relacionados. Marcas: ${tot.marcas_novas} novas, ${tot.marcas_apagadas} retiradas${tot.marcas_desativadas ? `, ${tot.marcas_desativadas} desativadas (já tinham venda ou orçamento)` : ""}.</div>`;
+  } catch(e) { $("#sincCont").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">⚠ Parou no meio: ${esc(e.message || String(e))}. O que já foi gravado fica; clique em verificar de novo para continuar.</div>`; }
+}
+
 /* ============================== CLIENTES ============================== */
 /* CPF e CNPJ (o CNPJ pode ter letras nas 12 primeiras posições desde jul/2026; os 2 últimos são sempre números) */
 function docLimpo(v){ return String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 14); }
@@ -1935,9 +2147,10 @@ async function salvarPrefs(k, v){
 }
 function telaExtras(){
   S.extrasAba = S.extrasAba || "funcoes";
-  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais"]);
+  const abas = [["funcoes","Funções"],["interface","Interface"]]; if (gerente()) abas.push(["fiscal","Dados fiscais"], ["catalogo","Atualizar do catálogo"]);
   $("#tela").innerHTML = `<div class="abas-painel">${abas.map(([k,l]) => `<button class="aba ${S.extrasAba===k?"on":""}" onclick="S.extrasAba='${k}';telaExtras()">${l}</button>`).join("")}</div><div id="extrasCont" style="display:flex;flex-direction:column;gap:14px"></div>`;
   if (S.extrasAba === "fiscal") return extrasFiscal();
+  if (S.extrasAba === "catalogo") return extrasCatalogo();
   extrasGeral();
 }
 function extrasGeral(){
