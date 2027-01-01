@@ -4,7 +4,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const AMBIENTE = 2; // 1 = produção (NÃO usar antes de concluir os testes), 2 = homologação
-const API = "https://api.brasilnfe.com.br/services/";
+const AMB = AMBIENTE === 2 ? "homologacao" : "producao";
+const API = "https://api.brasilnfe.com.br/services/Fiscal/";
 const ORIGENS = ["https://thaylonaguiar.github.io"];
 type Obj = Record<string, any>;
 
@@ -14,130 +15,145 @@ const chaveServidor = () => {
 };
 const so = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const txt = (v: unknown) => (v == null || String(v).trim() === "" ? null : String(v).trim());
+const cent = (v: unknown) => Math.round(Number(v || 0) * 100 + 1e-6);
+const agora = () => new Date().toISOString();
 
 class ErroApi extends Error { constructor(m: string, public semResposta = false) { super(m); } }
 
-async function brasilnfe(caminho: string, corpo: unknown, ms = 90000): Promise<any> {
+async function brasilnfe(metodo: string, corpo: unknown, ms = 90000): Promise<any> {
   const token = (Deno.env.get("BRASILNFE_TOKEN") || "").trim();
   if (!token) throw new ErroApi("O token não foi encontrado. Confira se o secret se chama BRASILNFE_TOKEN.");
   let r: Response, t: string;
   try {
-    r = await fetch(API + caminho, { method: "POST", signal: AbortSignal.timeout(ms),
-      headers: { "Content-Type": "application/json", Accept: "application/json", Token: token, UserToken: (Deno.env.get("BRASILNFE_USER_TOKEN") || "").trim() }, body: JSON.stringify(corpo) });
+    r = await fetch(API + metodo, { method: "POST", signal: AbortSignal.timeout(ms), headers: { "Content-Type": "application/json", Accept: "application/json", Token: token }, body: JSON.stringify(corpo) });
     t = await r.text();
   } catch { throw new ErroApi("A Brasil NFe não respondeu.", true); }
   let j: any; try { j = JSON.parse(t); } catch { j = null; }
   if (!r.ok) throw new ErroApi(`Brasil NFe respondeu ${r.status}: ${mensagem(j) || t.replace(/<[^>]*>/g, " ").slice(0, 300) || "sem detalhe"}`.replaceAll(token, "***"), r.status >= 500);
-  if (!caminho.startsWith("Fiscal/Enviar")) console.log(caminho, r.status, t.length + " letras", JSON.stringify(formato(j)).slice(0, 1500));
-  if (j === null) throw new ErroApi("A Brasil NFe devolveu uma resposta que não entendi.", true);
+  if (!j || typeof j !== "object") throw new ErroApi("A Brasil NFe devolveu uma resposta que não entendi.", true);
   return j;
 }
-// só nomes de campos e tipos, nunca os valores (pode haver CSC e token na resposta)
-function formato(v: any, n = 0): any {
-  if (Array.isArray(v)) return [v.length, v.length && n < 3 ? formato(v[0], n + 1) : null];
-  if (v && typeof v === "object") return n > 3 ? "{}" : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, formato(x, n + 1)]));
-  return v === null ? "null" : typeof v === "string" ? (v ? "texto" : "vazio") : typeof v;
-}
-// a API mistura maiúsculas e minúsculas nos nomes: leio tudo em minúsculas
-function min(v: any): any {
-  if (Array.isArray(v)) return v.map(min);
-  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toLowerCase(), min(x)])) : v;
-}
-const comCnpj = (v: any, n = 0): any => !v || typeof v !== "object" || n > 2 ? null : !Array.isArray(v) && so(v.cnpj).length === 14 ? v : Object.values(v).map(x => comCnpj(x, n + 1)).find(Boolean) || null;
 function mensagem(j: any): string | null {
-  if (!j) return null; if (typeof j === "string") return j;
-  const m = min(j), e = m.erros;
-  return txt(m.error) || (Array.isArray(e) && e.length ? e.map((x: Obj) => x.descricao || x.codigo).join(" · ") : null) || txt(m.message);
+  if (!j || typeof j !== "object") return txt(j);
+  const e = j.erros || j.Erros;
+  return txt(j.Error) || txt(j.error) || (Array.isArray(e) && e.length ? e.map((x: Obj) => x.descricao || x.Descricao || x.codigo).join(" · ") : null) || txt(j.message) || txt(j.Message);
 }
-const tentar = async (f: () => Promise<any>) => { try { return { ok: true, v: await f() }; } catch (e) { return { ok: false, erro: (e as Error).message }; } };
+// documento para imprimir: PDF (NF-e) ou HTML (NFC-e)
+const arquivo = (b: unknown) => (txt(b) ? { base64: String(b), tipo: String(b).startsWith("JVBER") ? "pdf" : "html" } : null);
 
-// só o que a tela precisa: CSC e token da empresa NÃO saem daqui
-function empresaLimpa(e: Obj) {
-  const d = e.endereco || {}, n = e.configuracao?.nfce || {}, c = e.contato || {};
-  return { cnpj: so(e.cnpj), razao_social: txt(e.rzsocial), nome_fantasia: txt(e.nmfantasia), inscricao_estadual: txt(e.ie), crt: e.crt ?? null,
-    logradouro: txt(d.logradouro), numero: txt(d.numero), bairro: txt(d.bairro), municipio: txt(d.municipio), codigo_municipio: txt(d.codmunicipio), uf: txt(d.uf), cep: so(d.cep), telefone: txt(c.telefone),
-    csc_homologacao: !!(txt(n.idcschomologacao) && txt(n.cschomologacao)) };
-}
-async function buscarEmpresa() {
-  const j = await brasilnfe("Empresa/BuscarEmpresa", "", 30000);
-  const e = comCnpj(min(j));
-  if (!e) throw new ErroApi(mensagem(j) || "A Brasil NFe respondeu, mas sem os dados da empresa.");
-  return empresaLimpa(e);
+async function verificar() {
+  const um = async (ModeloDocumento: number) => { try { const v = await brasilnfe("ConsultarStatusSefaz", { ModeloDocumento }, 40000);
+    return { codigo: v.CodStatusRespostaSefaz ?? null, texto: txt(v.DsStatusRespostaSefaz) || mensagem(v), estado: v.DsEstadoEmitente ?? null }; } catch (e) { return { erro: (e as Error).message }; } };
+  const [sefaz_nfe, sefaz_nfce] = await Promise.all([um(55), um(65)]);
+  return { sefaz_nfe, sefaz_nfce };
 }
 
-async function verificar(db: any, cfg: Obj) {
-  const emp = await tentar(buscarEmpresa);
-  const [serv, num, s55, s65] = await Promise.all([
-    tentar(() => brasilnfe("Empresa/ConsultarServicos", "", 30000)), tentar(() => brasilnfe("Empresa/ConsultarNumeracao", "", 30000)),
-    tentar(() => brasilnfe("Fiscal/ConsultarStatusSefaz", { ModeloDocumento: 55 }, 40000)), tentar(() => brasilnfe("Fiscal/ConsultarStatusSefaz", { ModeloDocumento: 65 }, 40000))]);
-  const sefaz = (x: any) => x.ok ? { codigo: x.v.CodStatusRespostaSefaz ?? null, texto: txt(x.v.DsStatusRespostaSefaz) || mensagem(x.v), estado: x.v.DsEstadoEmitente ?? x.v.CodEstadoEmitente ?? null } : { erro: x.erro };
-  // completa só os campos vazios do cadastro da loja
-  const campos: string[] = [];
-  if (emp.ok && (!txt(cfg.cnpj) || so(cfg.cnpj) === emp.v.cnpj)) {
-    const up: Obj = {};
-    for (const k of ["cnpj", "razao_social", "nome_fantasia", "inscricao_estadual", "logradouro", "numero", "bairro", "municipio", "codigo_municipio", "uf", "cep", "telefone"])
-      if (!txt(cfg[k]) && txt(emp.v[k])) { up[k] = emp.v[k]; campos.push(k); }
-    if (campos.length) { const { error } = await db.from("config").update(up).eq("id", true); if (error) { console.error("config", error.message); campos.length = 0; } }
-  }
-  return { empresa: emp.ok ? emp.v : null, erro: emp.ok ? null : emp.erro,
-    servicos: serv.ok ? (min(serv.v).servicos || []).map((s: Obj) => ({ nome: s.nome, ativo: !!s.ativo })) : { erro: serv.erro }, aviso_servicos: serv.ok ? mensagem(serv.v) : null,
-    numeracao: num.ok ? (min(num.v).numeracoes || []).filter((n: Obj) => [55, 65].includes(Number(n.modelodocumento))) : { erro: num.erro }, aviso_numeracao: num.ok ? mensagem(num.v) : null,
-    sefaz_nfe: sefaz(s55), sefaz_nfce: sefaz(s65), preenchidos: campos };
+// reparte um valor (em centavos) entre os itens, na proporção do valor de cada um, sem passar do limite de cada item
+function repartir(total: number, pesos: number[], limitar: boolean) {
+  const soma = pesos.reduce((a, b) => a + b, 0), r = pesos.map(p => (soma ? Math.floor(total * p / soma) : 0));
+  let falta = total - r.reduce((a, b) => a + b, 0);
+  for (let i = 0; falta > 0 && i < r.length; i++) { const cabe = limitar ? Math.min(falta, pesos[i] - r[i]) : falta; if (cabe > 0) { r[i] += cabe; falta -= cabe; } }
+  return r;
+}
+const FORMAS: Record<string, string> = { dinheiro: "01", cartao_credito: "03", cartao_debito: "04", pix: "20", credito_cliente: "21" }; // 20 = Pix estático (chave/QR fixo)
+
+/* d = { venda, itens, cliente, pagamentos }: itens com preco_unitario, quantidade e desconto do item */
+function montarNota(d: Obj, cfg: Obj, ref: string) {
+  const v = d.venda, modelo = v.documento === "nfe" ? 55 : 65, t2 = (x: unknown) => String(x ?? "").trim();
+  const bruto = d.itens.map((i: Obj) => cent(Number(i.preco_unitario) * Number(i.quantidade))), dItem = d.itens.map((i: Obj) => cent(i.desconto));
+  const liq = bruto.map((b: number, k: number) => b - dItem[k]), dGeral = repartir(cent(v.desconto), liq, true), acr = repartir(cent(v.acrescimo), liq, false);
+  const total = liq.reduce((a: number, b: number) => a + b, 0) - cent(v.desconto) + cent(v.acrescimo);
+  if (total !== cent(v.total)) throw new ErroApi(`A soma dos itens (${(total / 100).toFixed(2)}) não bate com o total da venda (${Number(v.total).toFixed(2)}).`);
+  const c = d.cliente, doc = so(c?.cpf_cnpj) || so(v.cpf_nota);
+  let Cliente: Obj | undefined;
+  if (modelo === 55) Cliente = { CpfCnpj: doc, NmCliente: AMBIENTE === 2 ? "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL" : t2(c.nome).slice(0, 60), IndicadorIe: Number(c.indicador_ie || 9),
+    ...(txt(c.inscricao_estadual) && Number(c.indicador_ie) !== 2 ? { Ie: so(c.inscricao_estadual) } : {}),
+    Endereco: { Logradouro: t2(c.logradouro).slice(0, 60), Numero: t2(c.numero), ...(txt(c.complemento) ? { Complemento: t2(c.complemento).slice(0, 60) } : {}), Bairro: t2(c.bairro).slice(0, 60), CodMunicipio: so(c.codigo_municipio), Municipio: t2(c.municipio), Uf: t2(c.uf), Cep: so(c.cep), CodPais: 1058, Pais: "BRASIL" } };
+  else if (doc) Cliente = { CpfCnpj: doc, IndicadorIe: 9, ...(c ? { NmCliente: t2(c.nome).slice(0, 60) } : {}) };
+  let troco = cent(v.troco);
+  const pg = [...d.pagamentos].sort((a: Obj, b: Obj) => Number(b.forma === "dinheiro") - Number(a.forma === "dinheiro"));
+  return { TipoAmbiente: AMBIENTE, ModeloDocumento: modelo, Finalidade: 1, NaturezaOperacao: "VENDA DE MERCADORIA", IndicadorPresenca: 1, ConsumidorFinal: modelo === 65 || v.consumidor_final !== false,
+    CalcularIBPT: true, EnviarEmail: false, IdentificadorInterno: ref, Observacao: d.obs || `Venda ${v.numero}`, ValorTotal: total / 100, ...(Cliente ? { Cliente } : {}),
+    Produtos: d.itens.map((i: Obj, k: number) => ({ CodProdutoServico: t2(i.codigo).slice(0, 60), NmProduto: t2(i.descricao).slice(0, 120), EAN: txt(i.gtin) || "SEM GTIN", NCM: t2(i.ncm), ...(t2(i.cest) ? { CEST: t2(i.cest) } : {}),
+      CFOP: Number(i.cfop), UnidadeComercial: t2(i.unidade) || "UN", Quantidade: Number(i.quantidade), ValorUnitario: Number(i.preco_unitario), ValorTotal: bruto[k] / 100,
+      ValorDesconto: (dItem[k] + dGeral[k]) / 100, ValorOutrasDespesas: acr[k] / 100, OrigemProduto: Number(i.origem || 0),
+      Imposto: { ICMS: { CodSituacaoTributaria: t2(i.csosn) }, PIS: { CodSituacaoTributaria: t2(cfg.pis_cst), Aliquota: 0 }, COFINS: { CodSituacaoTributaria: t2(cfg.cofins_cst), Aliquota: 0 },
+        ...(modelo === 55 ? { IPI: { CodSituacaoTributaria: t2(cfg.ipi_cst), CodEnquadramento: t2(cfg.ipi_cenq), Aliquota: 0 } } : {}) } })),
+    Pagamentos: pg.map((p: Obj) => { const tr = troco; troco = 0; const cartao = ["cartao_credito", "cartao_debito", "pix"].includes(p.forma);
+      return { IndicadorPagamento: 0, FormaPagamento: FORMAS[p.forma], VlPago: Number(p.valor), ...(tr ? { VlTroco: tr / 100 } : {}), ...(cartao ? { TipoIntegracao: false } : {}) }; }),
+    Transporte: { ModalidadeFrete: 9 } };
 }
 
-/* Monta a nota. itens já vêm com os dados fiscais conferidos. */
-function montarNota(o: { modelo: 55 | 65; ref: string; cfg: Obj; cliente: Obj | null; consumidorFinal: boolean; itens: Obj[]; pagamentos: Obj[]; total: number; obs?: string }) {
-  const c = o.cfg, t2 = (v: unknown) => String(v ?? "").trim();
-  return { TipoAmbiente: AMBIENTE, ModeloDocumento: o.modelo, Finalidade: 1, NaturezaOperacao: "VENDA DE MERCADORIA", IndicadorPresenca: 1,
-    ConsumidorFinal: o.consumidorFinal, CalcularIBPT: true, EnviarEmail: false, IdentificadorInterno: o.ref, Observacao: o.obs, ValorTotal: o.total,
-    ...(o.cliente ? { Cliente: o.cliente } : {}),
-    Produtos: o.itens.map(i => ({ CodProdutoServico: i.codigo, NmProduto: String(i.descricao).slice(0, 120), EAN: i.gtin || "SEM GTIN", NCM: t2(i.ncm), ...(t2(i.cest) ? { CEST: t2(i.cest) } : {}),
-      CFOP: Number(i.cfop), UnidadeComercial: i.unidade || "UN", Quantidade: Number(i.quantidade), ValorUnitario: Number(i.preco), ValorTotal: Math.round(Number(i.preco) * Number(i.quantidade) * 100) / 100,
-      ValorDesconto: Number(i.desconto || 0), OrigemProduto: Number(i.origem || 0),
-      Imposto: { ICMS: { CodSituacaoTributaria: t2(i.csosn) }, PIS: { CodSituacaoTributaria: t2(c.pis_cst), Aliquota: 0 }, COFINS: { CodSituacaoTributaria: t2(c.cofins_cst), Aliquota: 0 },
-        ...(o.modelo === 55 ? { IPI: { CodSituacaoTributaria: t2(c.ipi_cst), CodEnquadramento: t2(c.ipi_cenq), Aliquota: 0 } } : {}) } })),
-    Pagamentos: o.pagamentos, Transporte: { ModalidadeFrete: 9 } };
-}
-
-async function enviarTeste(db: any, cfg: Obj, modelo: 55 | 65) {
-  // endereço do destinatário: o da loja; se a consulta não trouxer, um endereço de exemplo na mesma cidade
-  const b = modelo === 55 ? await tentar(buscarEmpresa) : null;
-  const emp: Obj = b?.ok && b.v.logradouro && b.v.codigo_municipio && b.v.cep ? b.v : { logradouro: "RUA DE TESTE", numero: "1", bairro: "CENTRO", codigo_municipio: "5205497", municipio: "CIDADE OCIDENTAL", uf: "GO", cep: "72880000" };
-  // item já com NCM e CEST definidos
-  const { data: its, error } = await db.from("itens").select("titulo,referencia,ncm,cest,csosn,origem,unidade,item_marcas!inner(marca,codigo,gtin,ativo)")
-    .eq("ativo", true).eq("item_marcas.ativo", true).eq("ncm", "87089300").not("cest", "is", null).order("titulo").limit(1);
-  if (error) throw new Error(error.message);
-  const it = its?.[0]; if (!it) throw new ErroApi("Não achei o atuador de embreagem com NCM e CEST no cadastro.");
-  const m = it.item_marcas[0], ref = `T${modelo}-${Date.now()}`;
-  const { data: okEan } = m.gtin ? await db.rpc("gtin_valido", { p: m.gtin }) : { data: false };
-  // CPF de exemplo da documentação da Brasil NFe; endereço da própria loja (operação interna)
-  const cliente = modelo === 55 ? { CpfCnpj: "12345678909", NmCliente: "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL", IndicadorIe: 9,
-    Endereco: { Logradouro: emp.logradouro, Numero: emp.numero || "S/N", Bairro: emp.bairro, CodMunicipio: emp.codigo_municipio, Municipio: emp.municipio, Uf: emp.uf, Cep: emp.cep, CodPais: 1058, Pais: "BRASIL" } } : null;
-  const nota = montarNota({ modelo, ref, cfg, cliente, consumidorFinal: true, total: 10, obs: "Teste do sistema da loja em homologacao. Sem valor fiscal.",
-    itens: [{ codigo: m.codigo || it.referencia, descricao: `${it.titulo} - ${m.marca} ${m.codigo || ""}`.trim(), gtin: okEan === true ? m.gtin : null, ncm: it.ncm, cest: it.cest, csosn: it.csosn, cfop: cfg.cfop_sem_st_dentro, unidade: it.unidade, origem: it.origem, quantidade: 1, preco: 10 }],
-    pagamentos: [{ IndicadorPagamento: 0, FormaPagamento: "01", VlPago: 10, VlTroco: 0 }] });
-  return await transmitir(db, modelo, ref, nota, null);
+const resumo = (n: Obj, arq: unknown = null) => ({ id: n.id, venda_id: n.venda_id, modelo: n.modelo, status: n.status, serie: n.serie, numero: n.numero, chave: n.chave, protocolo: n.protocolo, mensagem: n.mensagem_sefaz, arquivo: arq });
+async function gravar(db: any, id: string, up: Obj) {
+  const { data, error } = await db.from("notas_fiscais").update({ ...up, atualizado_em: agora() }).eq("id", id).select("*").single();
+  if (error) { console.error("gravar nota", id, error.message); throw new ErroApi("A nota foi enviada, mas não consegui gravar o resultado. Use Consultar situação."); }
+  return data;
 }
 
 async function transmitir(db: any, modelo: number, ref: string, nota: Obj, venda_id: string | null) {
   // registra antes de enviar: se a conexão cair, a tentativa não some
-  const { data: reg, error } = await db.from("notas_fiscais").insert({ venda_id, modelo, ambiente: "homologacao", status: "processando", ref_emissor: ref, enviado: nota }).select("id").single();
-  if (error) throw new Error(error.message);
+  const { data: reg, error } = await db.from("notas_fiscais").insert({ venda_id, modelo, ambiente: AMB, status: "processando", ref_emissor: ref, enviado: nota }).select("*").single();
+  if (error) throw new ErroApi(error.code === "23505" ? "Esta venda já tem uma nota em andamento. Use Consultar situação." : error.message.includes("VENDA_NAO_FINALIZADA") ? "A venda não está finalizada." : "Não consegui registrar a nota.");
   let j: any;
-  try { j = await brasilnfe("Fiscal/EnviarNotaFiscal", nota); }
-  catch (e) {
-    const sem = (e as ErroApi).semResposta, msg = (e as Error).message;
-    // sem resposta = pode ter sido autorizada: fica "processando" para conferir antes de reenviar
-    await db.from("notas_fiscais").update({ status: sem ? "processando" : "erro", mensagem_sefaz: msg, atualizado_em: new Date().toISOString() }).eq("id", reg.id);
-    return { id: reg.id, status: sem ? "processando" : "erro", mensagem: msg };
+  try { j = await brasilnfe("EnviarNotaFiscal", nota); }
+  // sem resposta = pode ter sido autorizada: fica "processando" e só a consulta resolve
+  catch (e) { return resumo(await gravar(db, reg.id, { status: (e as ErroApi).semResposta ? "processando" : "erro", mensagem_sefaz: (e as Error).message })); }
+  const n = j.ReturnNF || {}, ok = n.Ok === true, { Base64File, ...resto } = j;
+  const msg = [n.CodStatusRespostaSefaz || null, txt(n.DsStatusRespostaSefaz), mensagem(j)].filter(Boolean).join(" · ") || "Sem mensagem";
+  return resumo(await gravar(db, reg.id, { status: ok ? "autorizada" : n.CodStatusRespostaSefaz ? "rejeitada" : "erro", serie: n.Serie ?? null, numero: n.Numero ?? null, chave: so(n.ChaveNF).length === 44 ? so(n.ChaveNF) : null,
+    protocolo: txt(n.NumeroProtocolo), mensagem_sefaz: msg, resposta: resto }), ok ? arquivo(Base64File) : null);
+}
+
+/* Pergunta à Brasil NFe como está a nota (pela referência que enviamos) e acerta o nosso registro. */
+async function consultar(db: any, n: Obj) {
+  const j = await brasilnfe("ConsultarNotaFiscal", { IdentificadorInterno: n.ref_emissor, TipoAmbiente: AMBIENTE, ModeloDocumento: n.modelo, RetornarArquivos: true }, 60000);
+  const x = j.Nota;
+  if (j.Encontrada === false && !mensagem(j)) {
+    if (n.status !== "processando") return resumo(n);
+    if (Date.now() - Date.parse(n.criado_em) < 180000) return resumo({ ...n, mensagem_sefaz: "Ainda sem resposta. Consulte de novo em alguns minutos." });
+    return resumo(await gravar(db, n.id, { status: "erro", mensagem_sefaz: "A nota não chegou à Brasil NFe. Pode emitir de novo." }));
   }
-  const n = j.ReturnNF || {}, ok = n.Ok === true;
-  const msg = [n.CodStatusRespostaSefaz ? `${n.CodStatusRespostaSefaz}` : null, txt(n.DsStatusRespostaSefaz), mensagem(j)].filter(Boolean).join(" · ") || "Sem mensagem";
-  const { Base64File, ...resto } = j, status = ok ? "autorizada" : n.CodStatusRespostaSefaz ? "rejeitada" : "erro";
-  const { error: e2 } = await db.from("notas_fiscais").update({ status, serie: n.Serie ?? null, numero: n.Numero ?? null, chave: so(n.ChaveNF).length === 44 ? so(n.ChaveNF) : null, protocolo: txt(n.NumeroProtocolo),
-    mensagem_sefaz: msg, resposta: resto, atualizado_em: new Date().toISOString() }).eq("id", reg.id);
-  if (e2) console.error("gravar nota", reg.id, e2.message);
-  return { id: reg.id, status, serie: n.Serie, numero: n.Numero, chave: n.ChaveNF, protocolo: n.NumeroProtocolo, ambiente: n.DsTipoAmbiente, mensagem: msg, avisos: j.Avisos || [], pdf: ok ? Base64File || null : null };
+  if (!x?.Status) return resumo({ ...n, mensagem_sefaz: mensagem(j) || "A consulta não trouxe a situação da nota." });
+  const st = ({ 1: "autorizada", 2: "cancelada", 3: "rejeitada", 4: "denegada", 5: "processando" } as Obj)[x.Status] || n.status;
+  const up: Obj = { status: st, mensagem_sefaz: [x.CodStatusResposta || null, txt(x.DsStatusResposta) || txt(x.DsStatus)].filter(Boolean).join(" · ") };
+  if (x.Serie) up.serie = Number(x.Serie); if (x.Numero) up.numero = x.Numero; if (txt(x.NumeroProtocolo) && !n.protocolo) up.protocolo = txt(x.NumeroProtocolo);
+  if (so(x.Chave).length === 44) up.chave = so(x.Chave);
+  if (txt(x.Base64Xml) && !n.resposta?.Base64Xml) up.resposta = { ...(n.resposta || {}), Base64Xml: x.Base64Xml };
+  if (st === "cancelada" && !n.cancelada_em) up.cancelada_em = agora();
+  return resumo(await gravar(db, n.id, up), arquivo(x.Base64File));
+}
+
+async function emitir(db: any, cfg: Obj, venda_id: string) {
+  const { data: vivas } = await db.from("notas_fiscais").select("*").eq("venda_id", venda_id).eq("ambiente", AMB).in("status", ["processando", "autorizada"]).limit(1);
+  if (vivas?.[0]) { const n = vivas[0]; try { return await consultar(db, n); } catch (e) { return resumo({ ...n, mensagem_sefaz: n.status === "autorizada" ? n.mensagem_sefaz : (e as Error).message }); } }
+  const { data: d, error } = await db.rpc("preparar_nota", { p_venda: venda_id });
+  if (error) throw new Error(error.message);
+  if (d.problemas.length) return { venda_id, status: "pendente", problemas: d.problemas };
+  const ref = `V${d.venda.numero}-${Date.now()}`, nota = montarNota(d, cfg, ref);
+  return await transmitir(db, nota.ModeloDocumento, ref, nota, venda_id);
+}
+
+async function cancelar(db: any, n: Obj, motivo: string) {
+  if (n.status !== "autorizada") throw new ErroApi("Só dá para cancelar nota autorizada.");
+  let j: any;
+  try { j = await brasilnfe("CancelarNotaFiscal", { ChaveNF: n.chave, NumeroProtocolo: n.protocolo, Justificativa: motivo, TipoAmbiente: AMBIENTE, TipoDocumento: 0, NumeroSequencial: 1 }); }
+  catch (e) { if ((e as ErroApi).semResposta) throw new ErroApi("Sem resposta do cancelamento. Use Consultar situação antes de tentar de novo."); throw e; }
+  const { Base64File: _f, ...resto } = j, cod = Number(j.CodStatusRespostaSefaz), msg = [cod || null, txt(j.DsMotivo), mensagem(j)].filter(Boolean).join(" · ") || "Sem mensagem";
+  if (![135, 136, 155].includes(cod)) { await gravar(db, n.id, { cancelamento: resto }); return { ...resumo(n), cancelou: false, mensagem: msg }; }
+  return { ...resumo(await gravar(db, n.id, { status: "cancelada", cancelada_em: agora(), motivo_cancelamento: motivo, cancelamento: resto, mensagem_sefaz: msg })), cancelou: true };
+}
+
+async function enviarTeste(db: any, cfg: Obj, modelo: 55 | 65) {
+  const { data: its, error } = await db.from("itens").select("titulo,referencia,ncm,cest,csosn,origem,unidade,item_marcas!inner(marca,codigo,ativo)").eq("ativo", true).eq("item_marcas.ativo", true).eq("ncm", "87089300").not("cest", "is", null).order("titulo").limit(1);
+  if (error) throw new Error(error.message);
+  const it = its?.[0]; if (!it) throw new ErroApi("Não achei o atuador de embreagem com NCM e CEST no cadastro.");
+  const m = it.item_marcas[0], ref = `T${modelo}-${Date.now()}`;
+  // CPF de exemplo da documentação da Brasil NFe
+  const cliente = modelo === 55 ? { cpf_cnpj: "12345678909", nome: "TESTE", indicador_ie: 9, logradouro: "RUA DE TESTE", numero: "1", bairro: "CENTRO", codigo_municipio: "5205497", municipio: "CIDADE OCIDENTAL", uf: "GO", cep: "72880000" } : null;
+  const nota = montarNota({ obs: "Teste do sistema da loja em homologacao. Sem valor fiscal.", cliente, venda: { documento: modelo === 55 ? "nfe" : "nfce", total: 10, desconto: 0, acrescimo: 0, troco: 0, consumidor_final: true },
+    itens: [{ ...it, codigo: m.codigo || it.referencia, descricao: `${it.titulo} - ${m.marca} ${m.codigo || ""}`, cfop: cfg.cfop_sem_st_dentro, quantidade: 1, preco_unitario: 10, desconto: 0 }], pagamentos: [{ forma: "dinheiro", valor: 10 }] }, cfg, ref);
+  return await transmitir(db, modelo, ref, nota, null);
 }
 
 Deno.serve(async (req: Request) => {
@@ -148,22 +164,29 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return resp({ erro: "Use POST." }, 405);
   try {
     const db = createClient(Deno.env.get("SUPABASE_URL")!, chaveServidor(), { auth: { persistSession: false, autoRefreshToken: false } });
-    const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-    const { data: u } = await db.auth.getUser(jwt);
+    const { data: u } = await db.auth.getUser((req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return resp({ erro: "Entre no sistema de novo." }, 401);
     const { data: p } = await db.from("perfis").select("papel,ativo").eq("usuario_id", u.user.id).maybeSingle();
-    if (!p?.ativo || p.papel !== "gerente") return resp({ erro: "Só o gerente pode fazer isso." }, 403);
+    if (!p?.ativo) return resp({ erro: "Usuário sem acesso." }, 403);
+    const b = await req.json().catch(() => ({})), id = /^[0-9a-f-]{36}$/i.test(String(b.id || "")) ? b.id : null;
+    if (!["emitir", "consultar"].includes(b.acao) && p.papel !== "gerente") return resp({ erro: "Só o gerente pode fazer isso." }, 403);
     const { data: cfg, error } = await db.from("config").select("*").eq("id", true).single();
     if (error) throw new Error(error.message);
-    const b = await req.json().catch(() => ({}));
+    const nota = async () => { const { data } = await db.from("notas_fiscais").select("*").eq("id", id).eq("ambiente", AMB).maybeSingle(); if (!data) throw new ErroApi("Nota não encontrada."); return data; };
     let r: unknown;
-    if (b.acao === "verificar") r = await verificar(db, cfg);
+    if (b.acao === "verificar") r = await verificar();
     else if (b.acao === "teste" && [55, 65].includes(b.modelo)) r = await enviarTeste(db, cfg, b.modelo);
-    else return resp({ erro: "Ação desconhecida." }, 400);
-    console.log(b.acao, JSON.stringify(r, (k, v) => (k === "pdf" ? !!v : v)).slice(0, 6000));
+    else if (b.acao === "emitir" && id) r = await emitir(db, cfg, id);
+    else if (b.acao === "consultar" && id) r = await consultar(db, await nota());
+    else if (b.acao === "cancelar" && id) {
+      const motivo = String(b.motivo || "").trim().replace(/\s+/g, " ").slice(0, 255);
+      if (motivo.length < 15) return resp({ erro: "Escreva o motivo com pelo menos 15 letras." });
+      r = await cancelar(db, await nota(), motivo);
+    } else return resp({ erro: "Ação desconhecida." }, 400);
+    console.log(b.acao, JSON.stringify(r, (k, v) => (k === "arquivo" ? (v ? v.tipo : null) : v)).slice(0, 3000));
     return resp(r);
   } catch (e) {
     console.error("falha", (e as Error).message);
-    return resp({ erro: e instanceof ErroApi ? e.message : "Erro interno na ligação com o emissor." }, 200);
+    return resp({ erro: e instanceof ErroApi ? e.message : "Erro interno na ligação com o emissor." });
   }
 });
