@@ -23,32 +23,46 @@ async function brasilnfe(caminho: string, corpo: unknown, ms = 90000): Promise<a
   let r: Response, t: string;
   try {
     r = await fetch(API + caminho, { method: "POST", signal: AbortSignal.timeout(ms),
-      headers: { "Content-Type": "application/json", Accept: "application/json", Token: token }, body: JSON.stringify(corpo) });
+      headers: { "Content-Type": "application/json", Accept: "application/json", Token: token, UserToken: (Deno.env.get("BRASILNFE_USER_TOKEN") || "").trim() }, body: JSON.stringify(corpo) });
     t = await r.text();
   } catch { throw new ErroApi("A Brasil NFe não respondeu.", true); }
   let j: any; try { j = JSON.parse(t); } catch { j = null; }
   if (!r.ok) throw new ErroApi(`Brasil NFe respondeu ${r.status}: ${mensagem(j) || t.replace(/<[^>]*>/g, " ").slice(0, 300) || "sem detalhe"}`.replaceAll(token, "***"), r.status >= 500);
+  if (!caminho.startsWith("Fiscal/Enviar")) console.log(caminho, r.status, t.length + " letras", JSON.stringify(formato(j)).slice(0, 1500));
   if (j === null) throw new ErroApi("A Brasil NFe devolveu uma resposta que não entendi.", true);
   return j;
 }
+// só nomes de campos e tipos, nunca os valores (pode haver CSC e token na resposta)
+function formato(v: any, n = 0): any {
+  if (Array.isArray(v)) return [v.length, v.length && n < 3 ? formato(v[0], n + 1) : null];
+  if (v && typeof v === "object") return n > 3 ? "{}" : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, formato(x, n + 1)]));
+  return v === null ? "null" : typeof v === "string" ? (v ? "texto" : "vazio") : typeof v;
+}
+// a API mistura maiúsculas e minúsculas nos nomes: leio tudo em minúsculas
+function min(v: any): any {
+  if (Array.isArray(v)) return v.map(min);
+  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toLowerCase(), min(x)])) : v;
+}
+const comCnpj = (v: any, n = 0): any => !v || typeof v !== "object" || n > 2 ? null : !Array.isArray(v) && so(v.cnpj).length === 14 ? v : Object.values(v).map(x => comCnpj(x, n + 1)).find(Boolean) || null;
 function mensagem(j: any): string | null {
   if (!j) return null; if (typeof j === "string") return j;
-  const e = j.erros || j.Erros;
-  return txt(j.Error) || txt(j.error) || (Array.isArray(e) && e.length ? e.map((x: Obj) => x.descricao || x.Descricao || x.codigo).join(" · ") : null) || txt(j.message) || txt(j.Message);
+  const m = min(j), e = m.erros;
+  return txt(m.error) || (Array.isArray(e) && e.length ? e.map((x: Obj) => x.descricao || x.codigo).join(" · ") : null) || txt(m.message);
 }
 const tentar = async (f: () => Promise<any>) => { try { return { ok: true, v: await f() }; } catch (e) { return { ok: false, erro: (e as Error).message }; } };
 
 // só o que a tela precisa: CSC e token da empresa NÃO saem daqui
 function empresaLimpa(e: Obj) {
-  const d = e.Endereco || {}, n = e.Configuracao?.NFCe || {}, c = e.Contato || {};
-  return { cnpj: so(e.CNPJ), razao_social: txt(e.RzSocial), nome_fantasia: txt(e.NmFantasia), inscricao_estadual: txt(e.IE), crt: e.CRT ?? null,
-    logradouro: txt(d.Logradouro), numero: txt(d.Numero), bairro: txt(d.Bairro), municipio: txt(d.Municipio), codigo_municipio: txt(d.CodMunicipio), uf: txt(d.Uf), cep: so(d.Cep), telefone: txt(c.Telefone),
-    csc_homologacao: !!(txt(n.IdCSCHomologacao) && txt(n.CSCHomologacao)) };
+  const d = e.endereco || {}, n = e.configuracao?.nfce || {}, c = e.contato || {};
+  return { cnpj: so(e.cnpj), razao_social: txt(e.rzsocial), nome_fantasia: txt(e.nmfantasia), inscricao_estadual: txt(e.ie), crt: e.crt ?? null,
+    logradouro: txt(d.logradouro), numero: txt(d.numero), bairro: txt(d.bairro), municipio: txt(d.municipio), codigo_municipio: txt(d.codmunicipio), uf: txt(d.uf), cep: so(d.cep), telefone: txt(c.telefone),
+    csc_homologacao: !!(txt(n.idcschomologacao) && txt(n.cschomologacao)) };
 }
 async function buscarEmpresa() {
   const j = await brasilnfe("Empresa/BuscarEmpresa", "", 30000);
-  if (!j.CNPJ) throw new ErroApi(mensagem(j) || "A Brasil NFe não devolveu os dados da empresa.");
-  return empresaLimpa(j);
+  const e = comCnpj(min(j));
+  if (!e) throw new ErroApi(mensagem(j) || "A Brasil NFe respondeu, mas sem os dados da empresa.");
+  return empresaLimpa(e);
 }
 
 async function verificar(db: any, cfg: Obj) {
@@ -56,7 +70,7 @@ async function verificar(db: any, cfg: Obj) {
   const [serv, num, s55, s65] = await Promise.all([
     tentar(() => brasilnfe("Empresa/ConsultarServicos", "", 30000)), tentar(() => brasilnfe("Empresa/ConsultarNumeracao", "", 30000)),
     tentar(() => brasilnfe("Fiscal/ConsultarStatusSefaz", { ModeloDocumento: 55 }, 40000)), tentar(() => brasilnfe("Fiscal/ConsultarStatusSefaz", { ModeloDocumento: 65 }, 40000))]);
-  const sefaz = (x: any) => x.ok ? { codigo: x.v.CodStatusRespostaSefaz ?? null, texto: txt(x.v.DsStatusRespostaSefaz) || mensagem(x.v), ambiente: x.v.DsTipoAmbiente ?? null } : { erro: x.erro };
+  const sefaz = (x: any) => x.ok ? { codigo: x.v.CodStatusRespostaSefaz ?? null, texto: txt(x.v.DsStatusRespostaSefaz) || mensagem(x.v), estado: x.v.DsEstadoEmitente ?? x.v.CodEstadoEmitente ?? null } : { erro: x.erro };
   // completa só os campos vazios do cadastro da loja
   const campos: string[] = [];
   if (emp.ok && (!txt(cfg.cnpj) || so(cfg.cnpj) === emp.v.cnpj)) {
@@ -66,8 +80,8 @@ async function verificar(db: any, cfg: Obj) {
     if (campos.length) { const { error } = await db.from("config").update(up).eq("id", true); if (error) { console.error("config", error.message); campos.length = 0; } }
   }
   return { empresa: emp.ok ? emp.v : null, erro: emp.ok ? null : emp.erro,
-    servicos: serv.ok ? (serv.v.Servicos || []).map((s: Obj) => ({ nome: s.Nome, ativo: !!s.Ativo })) : { erro: serv.erro },
-    numeracao: num.ok ? (num.v.Numeracoes || []).filter((n: Obj) => [55, 65].includes(Number(n.ModeloDocumento))) : { erro: num.erro },
+    servicos: serv.ok ? (min(serv.v).servicos || []).map((s: Obj) => ({ nome: s.nome, ativo: !!s.ativo })) : { erro: serv.erro }, aviso_servicos: serv.ok ? mensagem(serv.v) : null,
+    numeracao: num.ok ? (min(num.v).numeracoes || []).filter((n: Obj) => [55, 65].includes(Number(n.modelodocumento))) : { erro: num.erro }, aviso_numeracao: num.ok ? mensagem(num.v) : null,
     sefaz_nfe: sefaz(s55), sefaz_nfce: sefaz(s65), preenchidos: campos };
 }
 
@@ -86,7 +100,9 @@ function montarNota(o: { modelo: 55 | 65; ref: string; cfg: Obj; cliente: Obj | 
 }
 
 async function enviarTeste(db: any, cfg: Obj, modelo: 55 | 65) {
-  const emp = await buscarEmpresa();
+  // endereço do destinatário: o da loja; se a consulta não trouxer, um endereço de exemplo na mesma cidade
+  const b = modelo === 55 ? await tentar(buscarEmpresa) : null;
+  const emp: Obj = b?.ok && b.v.logradouro && b.v.codigo_municipio && b.v.cep ? b.v : { logradouro: "RUA DE TESTE", numero: "1", bairro: "CENTRO", codigo_municipio: "5205497", municipio: "CIDADE OCIDENTAL", uf: "GO", cep: "72880000" };
   // item já com NCM e CEST definidos
   const { data: its, error } = await db.from("itens").select("titulo,referencia,ncm,cest,csosn,origem,unidade,item_marcas!inner(marca,codigo,gtin,ativo)")
     .eq("ativo", true).eq("item_marcas.ativo", true).eq("ncm", "87089300").not("cest", "is", null).order("titulo").limit(1);

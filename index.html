@@ -2257,8 +2257,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 35;
+const VERSAO = 36;
 const VERSOES = [
+  [36, "01/01/2027", "Teste da Brasil NFe: as notas de teste não dependem mais da consulta dos dados da empresa, e a tela mostra o CNPJ que saiu na nota."],
   [35, "01/01/2027", "Primeira ligação com a Brasil NFe, só em ambiente de teste: na tela de dados fiscais, botões para testar a ligação e enviar NF-e e NFC-e de teste, sem valor fiscal."],
   [34, "31/12/2026", "Marcas em ordem alfabética e, dentro da marca, os códigos em ordem. Marca/código desativado vai para o fim da lista. Vale na ficha do item, na busca da venda, no catálogo e nas etiquetas."],
   [33, "31/12/2026", "Correções fiscais: CEST exigido sempre que o NCM tem CEST; cliente com CNPJ sai em NF-e; CPF na nota (obrigatório a partir de R$ 10.000); NF-e confere o endereço e grava o código do município (o CEP preenche sozinho); CFOP automático (venda de balcão = 5102); rótulos do regime IBS/CBS corrigidos."],
@@ -2690,8 +2691,10 @@ function nfVerificacao(d){
       ["Endereço", falta.length ? "Falta: " + falta.join(", ") : `${e.logradouro}, ${e.numero} · ${e.bairro} · ${e.municipio || ""}-${e.uf}`, !falta.length],
       ["CSC de teste", e.csc_homologacao ? "Cadastrado" : "Não encontrado no painel (só faz falta na NFC-e)", e.csc_homologacao]);
   }
-  const sz = x => x.erro ? [x.erro, false] : [[x.codigo, x.texto].filter(Boolean).join(" · ") || "sem resposta", Number(x.codigo) === 107];
+  const sz = x => x.erro ? [x.erro, false] : [[x.codigo, x.texto, x.estado].filter(Boolean).join(" · ") || "sem resposta", Number(x.codigo) === 107];
   L.push(["SEFAZ · NF-e", ...sz(d.sefaz_nfe || {})], ["SEFAZ · NFC-e", ...sz(d.sefaz_nfce || {})]);
+  if (d.aviso_servicos) L.push(["Serviços", d.aviso_servicos, null]);
+  if (d.aviso_numeracao) L.push(["Numeração", d.aviso_numeracao, null]);
   if (Array.isArray(d.servicos)) d.servicos.filter(s => /NF-?C?-?e\b/i.test(s.nome) && !/NFS/i.test(s.nome)).forEach(s => L.push(["Serviço " + s.nome, s.ativo ? "Ativo" : "Desativado no painel", null]));
   return nfLinhas(L);
 }
@@ -2699,7 +2702,7 @@ function mascDocNf(c){ return String(c || "").replace(/^(\d{2})(\d{3})(\d{3})(\d
 function nfTeste(d, modelo){
   const nome = modelo === 55 ? "NF-e" : "NFC-e", ok = d.status === "autorizada", L = [[nome + " de teste", ok ? "Autorizada pela SEFAZ (sem valor fiscal)" : d.status === "processando" ? "Sem resposta. Não envie de novo antes de conferir." : "Não foi autorizada", ok], ["Mensagem", d.mensagem || "", null]];
   if (d.numero) L.push(["Série e número", `${d.serie ?? "—"} / ${d.numero}`, null]);
-  if (d.chave) L.push(["Chave", d.chave, null]);
+  if (d.chave) L.push(["CNPJ da nota", mascDocNf(String(d.chave).replace(/\D/g, "").slice(6, 20)) + " · confira se é o da loja", null], ["Chave", d.chave, null]);
   (d.avisos || []).forEach(a => L.push(["Aviso", a, null]));
   S.nfPdf = d.pdf || null;
   return nfLinhas(L) + (d.pdf ? `<button class="btn" style="margin-top:8px" onclick="nfAbrirPdf()">Abrir o PDF da nota</button>` : "");
