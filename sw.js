@@ -1,6 +1,6 @@
 /* Service worker do sistema: sempre busca a versão nova; usa o cache só sem internet.
    Também faz com que o service worker do catálogo (na raiz do site) não controle esta pasta. */
-const V = "sistema-v41";
+const V = "sistema-v42";
 // guarda o necessário para abrir sem internet já na instalação
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => c.addAll(["./", "./index.html", "./lib/supabase.js?v=2.121.0", "./manifest.webmanifest"]))); });
 // apaga só os caches antigos DESTE sistema (o catálogo usa o mesmo endereço)

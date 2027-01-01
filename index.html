@@ -261,7 +261,7 @@ tr.pf-aberto td{background:#F7F9FB}
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
     <main class="conteudo">
-      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="irCaixa()">Caixa…</span><span class="tag w oculto" id="tagNotas" style="cursor:pointer" role="button" tabindex="0" onclick="abrirPendencias()" onkeydown="if(event.key==='Enter')abrirPendencias()"></span><span class="tag c" id="tagAmb">Notas em ambiente de teste</span></span></div>
+      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="irCaixa()">Caixa…</span><span class="tag w oculto" id="tagFila" style="cursor:pointer" role="button" tabindex="0" onclick="abrirFila()" onkeydown="if(event.key==='Enter')abrirFila()"></span><span class="tag w oculto" id="tagNotas" style="cursor:pointer" role="button" tabindex="0" onclick="abrirPendencias()" onkeydown="if(event.key==='Enter')abrirPendencias()"></span><span class="tag c" id="tagAmb">Notas em ambiente de teste</span></span></div>
       <div id="aviso" class="msg oculto"><span id="avisoTxt"></span><button class="btn s" onclick="fecharAviso()">Fechar</button></div>
       <div id="tela"></div>
     </main>
@@ -341,11 +341,12 @@ async function aoLogar(session){
   ]);
   if ((p.error || c.error) && semRede(p.error || c.error) && entrarSemInternet()) return;
   S.semLogin = false; S.perfil = p.data; S.config = c.data || {};
-  await carregarCaixa(); sessSalvar(); abrirApp(); locSinc();
+  await carregarCaixa(); sessSalvar(); abrirApp(); locSinc(); await filaLer(); filaEnviar();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // pede ao navegador para não apagar os dados guardados
 }
 function abrirApp(){
   internetMudou();
-  aplicarPrefs(); atualizarStatusCaixa(); locStatus();
+  aplicarPrefs(); atualizarStatusCaixa(); locStatus(); filaLer();
   $("#quem").textContent = (S.perfil && S.perfil.nome) || S.email;
   $("#perfil").textContent = "Perfil: " + (S.perfil ? (S.perfil.papel === "gerente" ? "Gerente" : "Vendedor") : "sem perfil");
   ir(S.tela);
@@ -355,7 +356,7 @@ $("#formLogin").addEventListener("submit", async e => {
   const { error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#senha").value });
   $("#msgLogin").textContent = error ? "E-mail ou senha incorretos." : "";
 });
-$("#btnSair").onclick = () => { try { localStorage.removeItem(SESS); } catch(e){} if (S.semLogin) location.reload(); else sb.auth.signOut(); };
+$("#btnSair").onclick = () => { if (S.fila.length) return aviso("Há venda guardada neste aparelho. Envie antes de sair."); try { localStorage.removeItem(SESS); } catch(e){} if (S.semLogin) location.reload(); else sb.auth.signOut(); };
 $("#btnMenu").onclick = () => $("#menu").classList.toggle("aberto");
 const gerente = () => S.perfil && S.perfil.papel === "gerente";
 
@@ -371,7 +372,8 @@ function ir(tela){
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
   const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas, etq:telaEtiquetas }[tela] || telaEmBreve;
-  f();
+  S.telaSemNet = semNet() && ["painel","orc","clientes","func"].includes(tela) ? tela : null;
+  if (S.telaSemNet) telaSemNet(); else f();
   window.scrollTo(0,0);
 }
 
@@ -648,7 +650,7 @@ function imprimirCupom(){
     @page{size:80mm auto;margin:3mm}body{font:12px/1.35 'Courier New',monospace;width:74mm;margin:0;color:#000}
     .c{text-align:center}.l{display:flex;justify-content:space-between;gap:6px}hr{border:0;border-top:1px dashed #000;margin:6px 0}b{font-weight:700}.it{margin:3px 0}</style></head><body>
     <div class="c"><b>${esc(c.nome_fantasia || "MENOR PREÇO AUTO PEÇAS")}</b><br>${esc(c.razao_social || "")}${c.cnpj ? "<br>CNPJ " + esc(fmtDoc(c.cnpj)) : ""}${c.logradouro ? `<br>${esc(c.logradouro)}, ${esc(c.numero || "")} - ${esc(c.bairro || "")}` : ""}<br>${esc(c.municipio || "")}/${esc(c.uf || "")}</div>
-    <hr><div class="c"><b>COMPROVANTE DE VENDA Nº ${v.numero}</b><br>NÃO É DOCUMENTO FISCAL</div><hr>
+    <hr><div class="c"><b>COMPROVANTE DE VENDA Nº ${v.numero}</b><br>NÃO É DOCUMENTO FISCAL${v.aguardando && v.documento !== "sem_nota" ? "<br>NOTA FISCAL AINDA NÃO EMITIDA" : ""}</div><hr>
     ${v.venda_itens.map(i => `<div class="it">${esc(i.descricao)}${linha(`${Number(i.quantidade)} x ${brl(i.preco_unitario)}`, brl(i.total))}</div>`).join("")}
     <hr>${linha("Subtotal", brl(v.subtotal))}${Number(v.desconto) ? linha("Desconto", "- " + brl(v.desconto)) : ""}${Number(v.acrescimo) ? linha("Valor adicional", "+ " + brl(v.acrescimo)) : ""}
     ${linha("<b>TOTAL</b>", "<b>" + brl(v.total) + "</b>")}<hr>
@@ -685,9 +687,9 @@ function desenharPendencias(){
 function abrirPendencias(){ S.painelAba = gerente() ? "notas" : "vendas"; if (gerente()) { S.pNotas = { mes: mesAtual(), tipo: "", sit: "", q: "" }; S.abrirSemNota = true; } ir("painel"); }
 function internetMudou(){
   let b = $("#semNet"); const fora = navigator.onLine === false || !!S.semLogin;
-  if (!fora) { if (b) { b.remove(); toast("A internet voltou."); vigiarNotas(); } return; }
+  if (!fora) { if (b) { b.remove(); toast("A internet voltou."); vigiarNotas(); if (S.telaSemNet) ir(S.telaSemNet); } return; }
   if (!b) { b = document.createElement("div"); b.id = "semNet"; b.setAttribute("role", "alert"); b.style.cssText = "position:sticky;top:0;z-index:40;background:#8E2323;color:#fff;padding:12px 16px;font-size:15px;line-height:1.4";
-    b.innerHTML = "<b>Sem internet.</b> A pesquisa de peças continua funcionando e a venda fica guardada na tela. Para finalizar e emitir, conecte o PC (pode ser pelo celular)."; document.body.prepend(b); }
+    b.innerHTML = "<b>Sem internet.</b> Dá para pesquisar e vender: as vendas ficam guardadas neste aparelho e sobem quando a conexão voltar. A nota só sai com internet (pode ser a do celular)."; document.body.prepend(b); }
 }
 addEventListener("online", internetMudou); addEventListener("offline", internetMudou);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) vigiarNotas(); });
@@ -1298,6 +1300,7 @@ function problemasCliente(V){
     if (total >= LIMITE_CPF && !(V.clienteId ? V.cli && V.cli.cpf_cnpj : cpf)) L.push("Venda de R$ 10.000,00 ou mais: o CPF do cliente é obrigatório.");
   }
   if (V.doc === "NF-e") {
+    if (V.clienteId && !V.cli && semNet()) L.push("Sem internet não dá para conferir o cadastro deste cliente para a NF-e.");
     if (!V.clienteId) L.push("A NF-e precisa de um cliente cadastrado, com CPF/CNPJ e endereço completo.");
     else if (V.cli) { const f = faltaNoCliente(V.cli); if (f.length) L.push("Falta no cadastro do cliente: " + f.join(", ") + "."); }
   }
@@ -1305,6 +1308,7 @@ function problemasCliente(V){
 }
 async function carregarClienteVenda(){
   const V = S.venda; if (!V.clienteId) { V.cli = null; return; }
+  if (semNet()) return;   // sem internet: vale o cadastro já carregado
   const id = V.clienteId, { data } = await sb.from("clientes").select(CLI_SEL).eq("id", id).maybeSingle();
   if (S.venda.clienteId !== id) return;
   S.venda.cli = data || null;
@@ -1609,7 +1613,7 @@ function renderLinhas(){
   ${V.itens.map((l, i) => `<tr><td style="max-width:280px">${esc(l.titulo)}${!l.fiscalOk ? ' <span class="tag d" title="Falta NCM, CSOSN, CFOP ou CEST no item">fiscal</span>' : ""}${l.gtin && !gtinValido(l.gtin) ? ` <span class="tag d" title="EAN ${esc(l.gtin)} fora do padrão: corrija na ficha do item (ou apague: sai como SEM GTIN)">EAN inválido</span>` : ""}</td>
     <td>${esc(l.marca)} · <span class="num">${esc(l.codigo || "")}</span></td>
     <td><div class="qty"><button class="btn s" aria-label="Diminuir" onclick="mudaQtd(${i},-1)">−</button><span class="num">${l.qtd}</span><button class="btn s" aria-label="Aumentar" onclick="mudaQtd(${i},1)">+</button></div></td>
-    <td class="num">${l.preco == null ? '<span class="tag w">sem preço</span>' : brl(l.preco)}</td>
+    <td class="num">${l.preco == null ? (semNet() && gerente() ? `<button class="btn s" onclick="precoNaVenda(${i})">Pôr preço</button>` : '<span class="tag w">sem preço</span>') : brl(l.preco)}</td>
     ${porItem ? `<td><input class="inp peq" type="number" min="0" max="100" value="${l.desc || 0}" onchange="descItem(${i},this.value)" aria-label="Desconto do item"></td>` : ""}
     <td class="num" style="font-weight:600">${brl(linhaSub(l))}</td>
     <td><button class="btn s" onclick="remLinha(${i})">Remover</button></td></tr>`).join("")}</table></div>`;
@@ -1731,23 +1735,23 @@ async function finalizarVenda(){
   const fator = V.descModo === "geral" ? (V.desc || 0) / 100 : 0;
   const itens = V.itens.map(l => ({ marca_id: l.marca_id, qtd: l.qtd, preco: l.preco, desconto: V.descModo === "item" ? Math.round(l.preco * l.qtd * (l.desc || 0)) / 100 : 0 }));
   const descGeral = Math.round(t.bruto * fator * 100) / 100;
-  if (navigator.onLine === false || S.semLogin) return aviso("Sem internet. A venda está guardada na tela: conecte pelo celular e clique em Finalizar de novo.");
-  finalizando = true;
-  // mesma chave em toda tentativa: se a resposta se perder, clicar de novo não cria outra venda
+  // mesma chave em toda tentativa: se a resposta se perder, enviar de novo não cria outra venda
   const repetida = !!V.chave; if (!V.chave) { V.chave = crypto.randomUUID(); salvarVenda(); }
-  const { data, error } = await sb.rpc("finalizar_venda", { p: { chave: V.chave, cliente_id: V.clienteId, cliente_nome: V.clienteNome, cpf_nota: V.doc === "NFC-e" && !V.clienteId ? docLimpo(V.cpf || "") : "", revenda: V.doc === "NF-e" && cliForaComIe(V) && !!V.revenda,
-    documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], orcamento_id: V.orcamentoId || null, desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
-  finalizando = false;
+  const p = { cliente_id: V.clienteId, cliente_nome: V.clienteNome, cpf_nota: V.doc === "NFC-e" && !V.clienteId ? docLimpo(V.cpf || "") : "", revenda: V.doc === "NF-e" && cliForaComIe(V) && !!V.revenda,
+    documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], orcamento_id: V.orcamentoId || null, desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg };
+  const guardar = () => { const linhas = V.itens.map((l, k) => ({ descricao: `${l.titulo} - ${l.marca}${l.codigo ? " " + l.codigo : ""}`, quantidade: l.qtd, preco_unitario: l.preco, desconto: itens[k].desconto, total: Math.round(l.preco * l.qtd * 100) / 100 - itens[k].desconto }));
+    return guardarVenda({ chave: V.chave, p, em: new Date().toISOString(), email: S.email, total: t.total, subtotal: Math.round(linhas.reduce((s, l) => s + l.total, 0) * 100) / 100, troco: Math.max(0, Math.round((pago - t.total) * 100) / 100), linhas, venda: JSON.parse(JSON.stringify(V)) }); };
+  finalizando = true;
+  let data, error;
+  try {
+    if (semNet()) return await guardar();
+    ({ data, error } = await sb.rpc("finalizar_venda", { p: { ...p, chave: V.chave } }));
+    if (error && (semRede(error) || /timeout/i.test(error.message || ""))) return await guardar();   // não sabemos se salvou: a chave resolve no reenvio
+  } finally { finalizando = false; }
   if (error) {
-    const m = error.message || "";
-    if (/fetch|network|load failed|timeout/i.test(m)) return aviso("A conexão caiu na hora de salvar. Quando a internet voltar, clique em Finalizar de novo: a venda não vai duplicar.");
-    delete V.chave; salvarVenda(); // recusada pelo banco: nada foi gravado
-    if (m.includes("CAIXA_FECHADO")) { S.caixa = null; renderLateral(); return aviso("O caixa foi fechado. Abra o caixa para vender."); }
-    if (m.includes("CNPJ_USA_NFE")) return aviso("Cliente com CNPJ: em Goiás a nota é a NF-e.");
-    if (m.includes("CPF_OBRIGATORIO")) return aviso("Venda de R$ 10.000,00 ou mais: informe o CPF do cliente.");
-    if (m.includes("CLIENTE_INCOMPLETO")) return aviso("Complete o cadastro do cliente (CPF/CNPJ e endereço) para a NF-e.");
-    if (m.includes("PAGAMENTO_INSUFICIENTE")) return toast("O pagamento não cobre o total da venda.");
-    return toast("Não foi possível finalizar: " + m);
+    const m = error.message || ""; delete V.chave; salvarVenda(); // recusada pelo banco: nada foi gravado
+    if (m.includes("CAIXA_FECHADO")) { S.caixa = null; renderLateral(); }
+    return aviso(errVenda(m));
   }
   const n = data && data[0] ? data[0].numero : "", vid = data && data[0] && data[0].venda_id, comNota = V.doc !== "Pedido sem nota";
   if (repetida && vid) { const { data: ja } = await sb.from("vendas").select("total").eq("id", vid).maybeSingle();
@@ -1758,6 +1762,94 @@ async function finalizarVenda(){
   aviso(txtVenda + ".", true);
   if (comNota && vid) emitirNota(vid, txtVenda, () => { if (S.tela === "venda") abrirModalCliente(); }); else abrirModalCliente();
 }
+
+/* ============================== VENDAS SEM INTERNET (fila no aparelho) ==============================
+   A venda fica no IndexedDB com uma chave única e a hora em que aconteceu. Quando a internet volta, sobe na ordem.
+   Reenviar nunca duplica: o banco reconhece a chave. Só sai da fila depois que o banco confirma. */
+S.fila = S.fila || [];
+const semNet = () => navigator.onLine === false || !!S.semLogin;
+async function filaLer(){
+  try { const db = await locDb(); S.fila = (await locReq(db.transaction("meta").objectStore("meta").getAll(IDBKeyRange.bound("fila:", "fila;")))).sort((a, b) => a.em < b.em ? -1 : 1); } catch(e){}
+  filaTag(); return S.fila;
+}
+async function filaGravar(e, apagar){
+  const db = await locDb(), tx = db.transaction("meta", "readwrite", { durability: "strict" }), s = tx.objectStore("meta");
+  if (apagar) s.delete("fila:" + e.chave); else s.put(e, "fila:" + e.chave);
+  await new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error || new Error("sem espaço no aparelho")); });
+  await filaLer();
+}
+function filaTag(){
+  const t = $("#tagFila"); if (!t) return; const n = S.fila.length, ruim = S.fila.some(e => e.erro);
+  t.className = "tag " + (ruim ? "d" : "w") + (n ? "" : " oculto"); t.textContent = `${ruim ? "⚠" : "⏳"} ${n} venda(s) guardada(s) neste aparelho`;
+}
+const errVenda = m => m.includes("CAIXA_FECHADO") ? "O caixa está fechado. Abra o caixa." : m.includes("CNPJ_USA_NFE") ? "Cliente com CNPJ: em Goiás a nota é a NF-e." : m.includes("CPF_OBRIGATORIO") ? "Venda de R$ 10.000,00 ou mais: informe o CPF do cliente."
+  : m.includes("CLIENTE_INCOMPLETO") ? "Complete o cadastro do cliente (CPF/CNPJ e endereço) para a NF-e." : m.includes("PAGAMENTO_INSUFICIENTE") ? "O pagamento não cobre o total da venda." : "Não foi possível finalizar: " + m;
+async function guardarVenda(reg){
+  try { await filaGravar(reg); } catch(e) { return aviso("Não consegui guardar a venda neste aparelho (" + e.message + "). Ela continua na tela: não feche e conecte a internet."); }
+  S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral();
+  if (!semNet()) setTimeout(filaEnviar, 8000);
+  S.vendaVista = filaComoVenda(reg); nfAoFechar = () => { if (S.tela === "venda") abrirModalCliente(); };
+  modalNota(`<div style="font-size:18px;font-weight:700">Venda guardada · ${brl(reg.total)}${reg.troco ? ` · troco ${brl(reg.troco)}` : ""}</div>
+    <div class="msg"><div><b>Sem conexão.</b> A venda está salva neste aparelho e será enviada sozinha quando a conexão voltar${reg.p.documento === "sem_nota" ? "." : ". <b>A nota ainda não foi emitida.</b>"}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" data-foco onclick="fecharNota()">Próxima venda</button><button class="btn" onclick="imprimirCupom()">🖨 Comprovante</button></div>`);
+}
+const filaComoVenda = e => ({ numero: "S" + e.chave.slice(0, 5).toUpperCase(), aguardando: true, documento: e.p.documento, cliente_nome: e.p.cliente_nome, subtotal: e.subtotal, desconto: e.p.desconto, acrescimo: e.p.acrescimo, total: e.total, troco: e.troco, finalizada_em: e.em, venda_itens: e.linhas, venda_pagamentos: e.p.pagamentos });
+/* Envia a fila. Uma aba de cada vez; para na primeira falha de conexão. */
+let filaOcupada = false;
+async function filaEnviar(manual){
+  if (filaOcupada || semNet() || !S.perfil) return; filaOcupada = true;
+  try {
+    const rodar = async () => {
+      await filaLer(); let ok = 0, notas = 0, semNota = 0, ruins = 0, parou = "";
+      for (const e of [...S.fila]) {
+        if (e.erro && !manual) continue;
+        let r = await sb.rpc("finalizar_venda", { p: { ...e.p, chave: e.chave, em: e.em } });
+        if (r.error && /duplicate|vendas_chave/i.test(r.error.message || "")) r = await sb.rpc("finalizar_venda", { p: { ...e.p, chave: e.chave, em: e.em } });
+        if (r.error) {
+          const m = r.error.message || "";
+          if (semRede(r.error) || /timeout|JWT/i.test(m)) { parou = "A conexão caiu no meio. O resto continua guardado."; break; }
+          if (m.includes("CAIXA_FECHADO")) { S.caixa = null; atualizarStatusCaixa(); parou = "Abra o caixa para enviar as vendas guardadas."; break; }
+          e.erro = errVenda(m); await filaGravar(e); ruins++; continue;
+        }
+        const id = r.data && r.data[0] && r.data[0].venda_id; if (!id) { parou = "O banco não confirmou a venda. Ela continua guardada."; break; }
+        await filaGravar(e, true); ok++;
+        if (e.p.documento !== "sem_nota") { try { const n = await nfServidor({ acao: "emitir", id }); if (["autorizada", "contingencia"].includes(n.status)) notas++; else semNota++; } catch(x) { semNota++; } }
+      }
+      if (ok || ruins || parou) { aviso([ok && `${ok} venda(s) enviada(s).`, notas && `${notas} nota(s) emitida(s).`, semNota && `${semNota} sem nota: veja o aviso no topo.`, ruins && `${ruins} recusada(s): clique em "vendas guardadas".`, parou].filter(Boolean).join(" "), !!ok && !ruins && !parou && !semNota); vigiarNotas(); }
+    };
+    if (S.fila.length || manual) { if (navigator.locks) await navigator.locks.request("sis_fila", { ifAvailable: true }, l => l ? rodar() : null); else await rodar(); }
+  } finally { filaOcupada = false; if ($("#filaLista")) abrirFila(); if (S.telaSemNet === "painel" && !semNet()) ir("painel"); }
+}
+const filaTabela = () => S.fila.length ? `<div class="scr"><table>${S.fila.map(e => `<tr><td>${dataHora(e.em)}<div class="muted" style="font-size:12px">${esc(e.p.cliente_nome || "")}</div></td><td>${e.linhas.map(l => `${Number(l.quantidade)} × ${esc(l.descricao)}`).join("<br>")}${e.erro ? `<div style="color:#8E2323;font-weight:600">${esc(e.erro)}</div>` : ""}</td>
+    <td class="num" style="text-align:right;font-weight:600">${brl(e.total)}</td><td style="text-align:right;white-space:nowrap"><button class="btn s" onclick="filaComprovante('${e.chave}')">🖨</button>${e.erro ? ` <button class="btn s" onclick="filaCorrigir('${e.chave}')">Corrigir</button>${gerente() ? ` <button class="btn s" style="color:#8E2323" onclick="filaExcluir('${e.chave}')">Excluir</button>` : ""}` : ""}</td></tr>`).join("")}</table></div>` : `<div class="muted">Nenhuma venda guardada.</div>`;
+function abrirFila(){
+  nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">Vendas guardadas neste aparelho</div><div class="muted">Foram feitas sem internet e ainda não entraram no caixa. ${semNet() ? "Sobem sozinhas quando a conexão voltar." : ""}</div>
+    <div id="filaLista">${filaTabela()}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${S.fila.length && !semNet() ? `<button class="btn p" onclick="this.disabled=true;this.textContent='Enviando…';filaEnviar(true)">Enviar agora</button>` : ""}<button class="btn" data-foco onclick="fecharNota()">Fechar</button></div>`);
+}
+function filaComprovante(k){ const e = S.fila.find(x => x.chave === k); if (e) { S.vendaVista = filaComoVenda(e); imprimirCupom(); } }
+async function filaCorrigir(k){
+  const e = S.fila.find(x => x.chave === k); if (!e) return;
+  if (S.venda.itens.length && !confirm("A venda que está na tela agora será trocada por esta. Continuar?")) return;
+  const v = { ...e.venda }; delete v.chave; S.venda = v; salvarVenda(); await filaGravar(e, true); fecharNota(); ir("venda"); toast("Corrija e finalize de novo.");
+}
+async function filaExcluir(k){
+  const e = S.fila.find(x => x.chave === k); if (!e || !confirm(`Excluir a venda guardada de ${brl(e.total)}? Ela não vai entrar no caixa e não dá para desfazer.`)) return;
+  await filaGravar(e, true); abrirFila();
+}
+function telaSemNet(){
+  $("#tela").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:760px"><div style="font-size:18px;font-weight:700">Esta tela precisa de internet</div>
+    <div class="muted">Sem conexão dá para pesquisar peças e vender. Quando a internet voltar, esta tela abre sozinha.</div><div><button class="btn p" onclick="ir('venda')">Ir para a venda</button></div></div>
+    ${S.fila.length ? `<div class="card" style="margin-top:14px"><div style="font-weight:600;margin-bottom:8px">Vendas guardadas: ${S.fila.length} · ${brl(S.fila.reduce((s, e) => s + e.total, 0))}</div>${filaTabela()}</div>` : ""}`;
+}
+// peça sem preço cadastrado, sem internet: o gerente põe o valor só nesta venda
+function precoNaVenda(i){
+  const l = S.venda.itens[i]; if (!l || !gerente()) return toast("Só o gerente pode definir o preço.");
+  const t = String(prompt(`Valor de ${l.titulo} (${l.marca}) só nesta venda:`, "") || "").trim(), v = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); if (!(v > 0)) return;
+  l.preco = Math.round(v * 100) / 100; salvarVenda(); renderLinhas(); renderLateral();
+}
+setInterval(() => { if (!document.hidden && S.fila.length) filaEnviar(); }, 60000);
+addEventListener("online", () => setTimeout(filaEnviar, 2500));
 
 /* ============================== CAIXA ============================== */
 async function carregarCaixa(){
@@ -1834,7 +1926,7 @@ async function abrirCaixa(){
   const troco = Math.max(0, Number($("#trocoIni").value) || 0);
   const { error } = await sb.from("caixas").insert({ troco_inicial: troco });
   if (error) return toast(error.code === "23505" ? "Já existe um caixa aberto." : "Não foi possível abrir: " + error.message);
-  toast("Caixa aberto."); await carregarCaixa(); atualizarStatusCaixa(); telaPainel();
+  toast("Caixa aberto."); await carregarCaixa(); filaEnviar(); atualizarStatusCaixa(); telaPainel();
 }
 async function movCaixa(tipo){
   const valor = Number($("#movValor").value), motivo = $("#movMotivo").value.trim();
@@ -1845,6 +1937,7 @@ async function movCaixa(tipo){
   toast(tipo === "saida" ? "Saída registrada." : "Entrada registrada."); telaPainel();
 }
 async function fecharCaixa(esperado){
+  if (S.fila.length) return aviso(`Há ${S.fila.length} venda(s) guardada(s) neste aparelho que ainda não entraram no caixa. Envie antes de fechar.`);
   const v = $("#contado").value;
   if (!confirm("Fechar o caixa agora? Depois de fechado, só dá para vender abrindo um novo caixa.")) return;
   const { error } = await sb.from("caixas").update({ status: "fechado", fechado_em: new Date().toISOString(), fechado_por: (await sb.auth.getUser()).data.user.id,
@@ -1873,6 +1966,7 @@ function abrirModalCliente(){
   mq.addEventListener("input", debounce(() => buscaCliModal(mq.value), 250));
 }
 async function buscaCliModal(q){
+  if (semNet()) { const b = $("#mLista"); b.classList.remove("oculto"); b.innerHTML = `<div class="muted" style="padding:12px">Sem internet não dá para consultar clientes. Continue como balcão; se ele quiser CPF na nota, digite na venda.</div>`; return; }
   let r = sb.from("clientes").select("id,nome,cpf_cnpj,tipo").eq("ativo", true).order("nome").limit(30);
   q = q.trim();
   if (q) { const d = soDig(q); r = d.length >= 3 ? r.ilike("cpf_cnpj", `%${d}%`) : r.ilike("nome", `%${q}%`); }
@@ -2736,8 +2830,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 41;
+const VERSAO = 42;
 const VERSOES = [
+  [42, "01/01/2027", "Venda sem internet: a venda é guardada no aparelho, com comprovante, e sobe sozinha quando a conexão volta, sem duplicar; a nota é emitida nessa hora. Aviso no topo com as vendas guardadas. O caixa não fecha enquanto houver venda por enviar."],
   [41, "01/01/2027", "Pesquisa com ou sem internet: as peças, marcas, códigos, preços e aplicações ficam guardados no aparelho e se atualizam sozinhos. O sistema também abre sem internet, se você já tiver entrado antes. No menu aparece quantas peças estão guardadas."],
   [40, "01/01/2027", "Busca sem internet: a tela explica que falta conexão, em vez de mostrar um erro técnico ou dizer que não achou a peça."],
   [39, "01/01/2027", "Quedas: se a SEFAZ cair, a nota em contingência é reconhecida, pode ser impressa e o sistema acompanha o envio. Se a nota não sair, a tela pergunta: tentar de novo, emitir depois ou cancelar a venda. Aviso no topo com as pendências, aviso de falta de internet, e clicar em Finalizar duas vezes por queda de conexão não duplica a venda."],
