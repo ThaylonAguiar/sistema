@@ -549,7 +549,11 @@ async function confirmarCancelarNota(id){
   if (mot.length < 15) return erro("Escreva o motivo com pelo menos 15 letras.");
   bt.disabled = true; bt.textContent = "Cancelando…"; erro("");
   try {
-    const r = await nfServidor({ acao: "cancelar", id, motivo: mot });
+    let r = await nfServidor({ acao: "cancelar", id, motivo: mot });
+    // 280/290: a SEFAZ às vezes recusa o certificado por instabilidade, mesmo tendo aceitado a nota com ele. Tenta mais 2 vezes.
+    const instavel = x => !x.cancelou && /^(280|290)\b/.test(x.mensagem || "");
+    for (let k = 0; k < 2 && instavel(r); k++) { bt.textContent = "A SEFAZ recusou, tentando de novo…"; await new Promise(ok => setTimeout(ok, 5000)); r = await nfServidor({ acao: "cancelar", id, motivo: mot }); }
+    if (instavel(r)) { bt.disabled = false; bt.textContent = "Cancelar a nota"; return erro("A SEFAZ recusou o certificado (código " + r.mensagem.slice(0, 3) + ") em 3 tentativas. Se a nota foi emitida com ele agora há pouco, costuma ser instabilidade: espere um pouco e tente de novo, dentro do prazo. Se as notas novas também forem recusadas, confira o certificado na Brasil NFe."); }
     if (!r.cancelou) { bt.disabled = false; bt.textContent = "Cancelar a nota"; return erro("A SEFAZ não aceitou o cancelamento: " + r.mensagem); }
     xmlCancelamento(id).catch(() => {}); // guarda já o XML do cancelamento
     let m = "Nota cancelada.";
@@ -2830,8 +2834,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 42;
+const VERSAO = 43;
 const VERSOES = [
+  [43, "01/01/2027", "Cancelamento: se a SEFAZ recusar o certificado por instabilidade (280/290), o sistema tenta mais duas vezes sozinho e explica o que fazer."],
   [42, "01/01/2027", "Venda sem internet: a venda é guardada no aparelho, com comprovante, e sobe sozinha quando a conexão volta, sem duplicar; a nota é emitida nessa hora. Aviso no topo com as vendas guardadas. O caixa não fecha enquanto houver venda por enviar."],
   [41, "01/01/2027", "Pesquisa com ou sem internet: as peças, marcas, códigos, preços e aplicações ficam guardados no aparelho e se atualizam sozinhos. O sistema também abre sem internet, se você já tiver entrado antes. No menu aparece quantas peças estão guardadas."],
   [40, "01/01/2027", "Busca sem internet: a tela explica que falta conexão, em vez de mostrar um erro técnico ou dizer que não achou a peça."],
