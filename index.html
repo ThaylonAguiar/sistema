@@ -313,10 +313,10 @@ function salvarVenda(){ try { localStorage.setItem("venda", JSON.stringify(S.ven
 
 const TELAS = [
   ["painel","Painel"],["venda","Venda e emissão"],["orc","Orçamentos"],["clientes","Clientes e distribuidores"],
-  ["est","Estoque e reposição"],["dev","Devoluções e créditos",1],["gar","Garantias e débitos",1],["etq","Etiquetas"],["func","Funcionários"],["extras","Extras"]
+  ["est","Estoque e reposição"],["dev","Devoluções e garantias"],["gar","Débitos",1],["etq","Etiquetas"],["func","Funcionários"],["extras","Extras"]
 ];
 const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",orc:"Orçamentos",enc:"Encomendas",clientes:"Clientes e distribuidores",dist:"Clientes e distribuidores",
-  est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e créditos",gar:"Garantias e débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários",extras:"Extras"};
+  est:"Estoque e reposição",xml:"Entrada de mercadoria por XML",dev:"Devoluções e garantias",gar:"Débitos",etq:"Etiquetas",fin:"Financeiro",func:"Funcionários",extras:"Extras"};
 
 /* ============================== LOGIN ============================== */
 async function iniciar(){
@@ -371,8 +371,8 @@ function ir(tela){
   $("#titulo").textContent = TITULOS[tela];
   if (tela === "caixa") { S.painelAba = "caixa"; tela = "painel"; S.tela = tela; }
   if (tela === "dist") { S.cadAba = "dist"; tela = "clientes"; S.tela = tela; }
-  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas, etq:telaEtiquetas }[tela] || telaEmBreve;
-  S.telaSemNet = semNet() && ["painel","orc","clientes","func"].includes(tela) ? tela : null;
+  const f = { painel:telaPainel, venda:telaVenda, clientes:telaCadastros, dist:telaCadastros, est:telaEstoque, func:telaFunc, extras:telaExtras, caixa:telaCaixa, orc:telaOrcamentos, enc:telaEncomendas, etq:telaEtiquetas, dev:telaDev }[tela] || telaEmBreve;
+  S.telaSemNet = semNet() && ["painel","orc","clientes","func","dev"].includes(tela) ? tela : null;
   if (S.telaSemNet) telaSemNet(); else f();
   window.scrollTo(0,0);
 }
@@ -489,7 +489,7 @@ async function emitirNota(vendaId, titulo, aoFechar){
 }
 async function consultarNota(id, titulo){
   modalNota(`<div style="font-size:18px;font-weight:700">${esc(titulo || "Nota fiscal")}</div><div role="status">Consultando a nota…</div>`);
-  S.nfVenda = { id: null, titulo: titulo || "Nota fiscal" }; if (!nfAoFechar) nfAoFechar = atualizarVendaVista;
+  S.nfVenda = { id: null, titulo: titulo || "Nota fiscal", ...(S.nfProxDev || {}) }; S.nfProxDev = null; if (!nfAoFechar) nfAoFechar = atualizarVendaVista;
   try { mostrarNota(await nfServidor({ acao: "consultar", id })); } catch(e) { mostrarNota({ status: "falha", mensagem: e.message }); }
 }
 function mostrarNota(n){
@@ -500,12 +500,13 @@ function mostrarNota(n){
   modalNota(`<div style="font-size:18px;font-weight:700">${esc(v.titulo || "Nota fiscal")}</div>
     <div class="msg" role="status" style="${quadro}"><b>${oque}</b>
       ${n.problemas ? `<ul style="margin:4px 0 0 18px">${n.problemas.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : cont ? "<div>A SEFAZ está fora do ar. Pode imprimir e entregar: a nota vale e será enviada sozinha quando a SEFAZ voltar.</div>" : ok || !n.mensagem ? "" : `<div>${esc(n.mensagem)}</div>`}</div>
-    ${ok ? `<div class="muted" style="overflow-wrap:anywhere">Ambiente de teste, sem valor fiscal · chave ${esc(n.chave)}</div>` : n.status === "cancelada" ? "" : `<div class="muted">A venda continua salva. ${n.status === "processando" ? "Se fechar, consulte depois em Painel › Vendas." : ["falha","erro"].includes(n.status) ? "O que você quer fazer? Se deixar para depois, a venda aparece no aviso de pendências no topo." : "Depois de corrigir, abra Painel › Vendas e clique em Emitir."}</div>`}
+    ${ok ? `<div class="muted" style="overflow-wrap:anywhere">Ambiente de teste, sem valor fiscal · chave ${esc(n.chave)}</div>` : n.status === "cancelada" ? "" : `<div class="muted">${v.dev ? "A devolução continua salva" : "A venda continua salva"}. ${v.dev ? "Veja depois em Devoluções e garantias › Histórico." : n.status === "processando" ? "Se fechar, consulte depois em Painel › Vendas." : ["falha","erro"].includes(n.status) ? "O que você quer fazer? Se deixar para depois, a venda aparece no aviso de pendências no topo." : "Depois de corrigir, abra Painel › Vendas e clique em Emitir."}</div>`}
     ${a ? `<div id="nfQuadro"></div>` : ok ? `<div class="muted">O arquivo da nota não veio agora. Use "Imprimir nota" em Painel › Vendas.</div>` : ""}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${a ? `<button class="btn p" data-foco onclick="imprimirNota()">🖨 Imprimir nota</button>` : ""}
       ${n.status === "processando" && n.id ? `<button class="btn p" onclick="consultarNota('${n.id}',${esc(JSON.stringify(v.titulo || ""))})">Consultar situação</button>` : ""}
       ${!ok && v.id && ["falha","erro","rejeitada","pendente"].includes(n.status) ? `<button class="btn" onclick="emitirNota('${v.id}',${esc(JSON.stringify(v.titulo || ""))})">Tentar de novo</button>` : ""}
+      ${!ok && v.dev && ["falha","erro","rejeitada"].includes(n.status) ? `<button class="btn" onclick="devEmitir('${v.dev}',${v.num})">Tentar de novo</button>` : ""}
       <button class="btn" ${a ? "" : "data-foco"} onclick="fecharNota()">${!ok && v.id && n.status !== "cancelada" ? "Emitir depois" : "Fechar"}</button>
       ${!ok && v.id && gerente() && ["falha","erro","rejeitada","pendente"].includes(n.status) ? `<button class="btn" style="color:#8E2323" onclick="cancelarVendaDaNota('${v.id}')">Cancelar a venda</button>` : ""}</div>`);
   setTimeout(vigiarNotas, 1500);
@@ -558,10 +559,10 @@ async function confirmarCancelarNota(id){
     xmlCancelamento(id).catch(() => {}); // guarda já o XML do cancelamento
     let m = "Nota cancelada.";
     if (junto) { const { error } = await sb.rpc("cancelar_venda", { p_venda: S.vendaVista.id, p_motivo: mot }); m = error ? "A nota foi cancelada, mas a venda não: " + erroCancVenda(error) : "Nota e venda canceladas."; }
-    fecharNota(); toast(m); painelVendas();
+    fecharNota(); toast(m); if (S.tela === "dev") devHist(); else painelVendas();
   } catch(e) { bt.disabled = false; bt.textContent = "Cancelar a nota"; erro(e.message); }
 }
-const erroCancVenda = e => { const m = e.message || ""; return m.includes("SO_GERENTE") ? "só o gerente pode cancelar." : m.includes("MOTIVO_CURTO") ? "escreva o motivo." : m.includes("CAIXA_JA_FECHADO") ? "o caixa dela já foi fechado." : m.includes("TEM_NOTA") ? "cancele a nota primeiro." : m.includes("VENDA_NAO_FINALIZADA") ? "ela já está cancelada." : m; };
+const erroCancVenda = e => { const m = e.message || ""; return m.includes("SO_GERENTE") ? "só o gerente pode cancelar." : m.includes("MOTIVO_CURTO") ? "escreva o motivo." : m.includes("CAIXA_JA_FECHADO") ? "o caixa dela já foi fechado." : m.includes("TEM_DEVOLUCAO") ? "ela tem devolução registrada." : m.includes("TEM_NOTA") ? "cancele a nota primeiro." : m.includes("VENDA_NAO_FINALIZADA") ? "ela já está cancelada." : m; };
 async function cancelarVendaDaNota(id){
   const { data, error } = await sb.from("vendas").select("id,numero,total").eq("id", id).single(); if (error) return toast("Sem conexão para cancelar agora. Tente de novo.");
   S.vendaVista = data; pedirCancelarVenda(); nfAoFechar = () => { if (S.tela === "venda") abrirModalCliente(); else atualizarVendaVista(); };
@@ -600,6 +601,8 @@ function quadroNotaVenda(v){
     if (gerente() && n && n.status === "autorizada") b.push(`<button class="btn s" style="color:#8E2323" onclick="pedirCancelarNota()">Cancelar nota</button>`);
   }
   if (gerente() && fin && !viva && S.caixa && S.caixa.id === v.caixa_id) b.push(`<button class="btn s" style="color:#8E2323" onclick="pedirCancelarVenda()">Cancelar venda</button>`);
+  const dv = (v.devolucoes || []).filter(d => d.status === "feita"); if (dv.length) h += `<div class="msg"><div>${dv.map(d => `Devolução nº ${d.numero}: ${brl(d.valor)}`).join("<br>")}</div></div>`;
+  if (fin) b.push(`<button class="btn s" onclick="devAbrir('${v.id}')">Devolver / trocar</button>`);
   return h + (b.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${b.join("")}</div>` : "");
 }
 
@@ -630,7 +633,7 @@ async function painelVendas(){
 }
 async function verVenda(id){
   S.pVendas.sel = id;
-  const { data: v } = await sb.from("vendas").select("*,venda_itens(*),venda_pagamentos(*),caixas(numero),notas_fiscais(id,modelo,status,serie,numero,chave,mensagem_sefaz,motivo_cancelamento,criado_em)").eq("id", id).single();
+  const { data: v } = await sb.from("vendas").select("*,venda_itens(*),venda_pagamentos(*),caixas(numero),notas_fiscais(id,modelo,status,serie,numero,chave,mensagem_sefaz,motivo_cancelamento,criado_em),devolucoes(numero,valor,status)").eq("id", id).single();
   if (!v) return;
   S.vendaVista = v;
   document.querySelectorAll("#vLista tr").forEach(tr => tr.style.background = tr.getAttribute("onclick")?.includes(id) ? "#EEF4F9" : "");
@@ -700,7 +703,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) vigi
 setInterval(() => { if (!document.hidden) vigiarNotas(); }, 120000); setTimeout(vigiarNotas, 6000);
 
 /* ---------- Notas fiscais do mês e XML para o contador ---------- */
-const NOTA_COLS = "id,venda_id,modelo,status,serie,numero,chave,protocolo,mensagem_sefaz,motivo_cancelamento,cancelada_em,criado_em,valor:enviado->ValorTotal,vendas(numero,cliente_nome,status)";
+const NOTA_COLS = "id,venda_id,modelo,status,serie,numero,chave,protocolo,mensagem_sefaz,motivo_cancelamento,cancelada_em,criado_em,valor:enviado->ValorTotal,cartas,vendas(numero,cliente_nome,status),devolucoes(id,numero,cliente_nome)";
 const nfAmb = () => (S.config && S.config.ambiente_fiscal) || "homologacao";
 const mesAtual = () => iso(new Date()).slice(0, 7);
 const mesSoma = (m, d) => { const [a, b] = m.split("-").map(Number), x = new Date(a, b - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
@@ -730,13 +733,13 @@ async function painelNotas(){
     if (!S.pNotas || S.pNotas.mes !== mes || !$("#nLista")) return;
     N.dados = notas; N.semNota = vendas.filter(v => !v.notas_fiscais.some(n => NF_VIVA.includes(n.status) && n.ambiente === nfAmb()));
     N.pulos = numerosPulados(notas, ant.flatMap(r => r.data || []));
-    const aut = notas.filter(n => n.status === "autorizada"), canc = notas.filter(n => n.status === "cancelada"), soma = L => L.reduce((s, n) => s + Number(n.valor || 0), 0);
-    $("#nKpi").innerHTML = [["Notas autorizadas", brl(soma(aut)), `${aut.length} nota(s)`], ["Notas canceladas", canc.length, brl(soma(canc))], ["Vendas sem nota", N.semNota.length, N.semNota.length ? "precisam de nota" : "tudo certo"]]
+    const dev = notas.filter(n => n.devolucoes && n.status === "autorizada"), aut = notas.filter(n => n.status === "autorizada" && !n.devolucoes), canc = notas.filter(n => n.status === "cancelada"), soma = L => L.reduce((s, n) => s + Number(n.valor || 0), 0);
+    $("#nKpi").innerHTML = [["Notas autorizadas", brl(soma(aut)), `${aut.length} nota(s)`], ["Notas canceladas", canc.length, brl(soma(canc))], ["Vendas sem nota", N.semNota.length, N.semNota.length ? "precisam de nota" : "tudo certo"], ...(dev.length ? [["Notas de devolução", brl(soma(dev)), `${dev.length} nota(s) de entrada`]] : [])]
       .map(([a, b, c]) => `<div class="card kpi"><div class="lbl">${a}</div><div class="v num">${b}</div><div class="muted">${c}</div></div>`).join("");
     $("#nAvisos").innerHTML = (N.semNota.length ? `<details class="card" ${S.abrirSemNota ? "open" : ""}><summary style="cursor:pointer;font-weight:600">${N.semNota.length} venda(s) deste mês sem nota autorizada</summary>
         <div class="scr" style="margin-top:8px;max-height:300px"><table>${N.semNota.map(v => `<tr><td class="num">Venda ${v.numero}</td><td>${dataHora(v.finalizada_em)}</td><td>${esc(v.cliente_nome || "")}</td><td class="num" style="text-align:right">${brl(v.total)}</td><td style="text-align:right"><button class="btn s" onclick="abrirVendaDaNota('${v.id}','${v.finalizada_em}')">Abrir</button> <button class="btn s p" onclick="emitirNota('${v.id}','Venda nº ${Number(v.numero)}',()=>{if($('#nLista'))painelNotas()})">Emitir</button></td></tr>`).join("")}</table></div></details>` : "")
       + (N.pulos.length ? `<div class="msg"><div><b>Números pulados:</b> ${esc(N.pulos.join(" · "))}. Mostre ao contador: número pulado precisa ser inutilizado na SEFAZ.</div></div>` : "");
-    S.abrirSemNota = false; $("#nzBtn").disabled = !(aut.length + canc.length); desenharNotas();
+    S.abrirSemNota = false; $("#nzBtn").disabled = !(aut.length + canc.length + dev.length); desenharNotas();
   } catch(e) { if ($("#nLista")) $("#nLista").innerHTML = `<div class="muted">Não consegui carregar: ${esc(e.message)}</div>`; }
 }
 // compara com o último número do mês anterior (mesma série) para achar buracos na sequência
@@ -750,13 +753,13 @@ function desenharNotas(){
   const N = S.pNotas; if (!N || !N.dados || !$("#nLista")) return;
   document.querySelectorAll("#painelCont .chip[data-c]").forEach(b => { const on = N[b.dataset.c] === b.dataset.k; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   const q = ptTxt(N.q).trim(), L = N.dados.filter(n => (!N.tipo || String(n.modelo) === N.tipo) && (!N.sit || (N.sit === "problema" ? !["autorizada","cancelada"].includes(n.status) : n.status === N.sit))
-    && (!q || [n.numero, n.vendas && n.vendas.numero].some(x => String(x ?? "") === q) || ptTxt(n.vendas && n.vendas.cliente_nome).includes(q) || (q.replace(/\D/g, "").length > 5 && String(n.chave || "").includes(q.replace(/\D/g, "")))));
+    && (!q || [n.numero, n.vendas && n.vendas.numero].some(x => String(x ?? "") === q) || ptTxt((n.vendas || n.devolucoes || {}).cliente_nome).includes(q) || (q.replace(/\D/g, "").length > 5 && String(n.chave || "").includes(q.replace(/\D/g, "")))));
   $("#nLista").innerHTML = L.length ? `<div class="scr"><table><tr><th>Nota</th><th>Data / hora</th><th>Venda / cliente</th><th>Situação</th><th style="text-align:right">Valor</th><th></th></tr>
     ${L.slice(0, 300).map(n => `<tr><td style="white-space:nowrap"><b>${nomeModelo(n.modelo)}${n.numero ? " " + esc(n.numero) : ""}</b>${n.serie != null ? `<div class="muted" style="font-size:12px">série ${esc(n.serie)}</div>` : ""}</td><td>${dataHora(n.criado_em)}</td>
-      <td>${n.vendas ? `Venda ${n.vendas.numero}<div class="muted" style="font-size:12px">${esc(n.vendas.cliente_nome || "")}</div>` : `<span class="muted">Teste avulso</span>`}</td>
-      <td>${tagNota(n.status)}${!["autorizada","cancelada"].includes(n.status) ? `<div style="font-size:12px;max-width:280px">${esc(n.mensagem_sefaz || "")}</div>` : n.motivo_cancelamento ? `<div class="muted" style="font-size:12px">${esc(n.motivo_cancelamento)}</div>` : ""}</td>
+      <td>${n.vendas ? `Venda ${n.vendas.numero}<div class="muted" style="font-size:12px">${esc(n.vendas.cliente_nome || "")}</div>` : n.devolucoes ? `Devolução ${n.devolucoes.numero}<div class="muted" style="font-size:12px">${esc(n.devolucoes.cliente_nome || "")}</div>` : `<span class="muted">Teste avulso</span>`}</td>
+      <td>${tagNota(n.status)}${(n.cartas || []).length ? ` <span class="tag">${n.cartas.length} carta(s) de correção</span>` : ""}${!["autorizada","cancelada"].includes(n.status) ? `<div style="font-size:12px;max-width:280px">${esc(n.mensagem_sefaz || "")}</div>` : n.motivo_cancelamento ? `<div class="muted" style="font-size:12px">${esc(n.motivo_cancelamento)}</div>` : ""}</td>
       <td class="num" style="text-align:right;font-weight:600${n.status === "autorizada" ? "" : ";color:#6B7785"}">${brl(n.valor)}</td>
-      <td style="text-align:right;white-space:nowrap">${["autorizada","cancelada"].includes(n.status) ? `<button class="btn s" onclick="baixarXmlNota('${n.id}',this)">⬇ XML</button> ` : ""}${["autorizada","contingencia"].includes(n.status) ? `<button class="btn s" onclick="consultarNota('${n.id}','${nomeModelo(n.modelo)} nº ${Number(n.numero)}')">🖨 Imprimir</button> ` : ""}${n.venda_id && n.vendas ? `<button class="btn s" onclick="abrirVendaDaNota('${n.venda_id}','${n.criado_em}')">Ver venda</button>` : ""}</td></tr>`).join("")}</table></div>
+      <td style="text-align:right;white-space:nowrap">${["autorizada","cancelada"].includes(n.status) ? `<button class="btn s" onclick="baixarXmlNota('${n.id}',this)">⬇ XML</button> ` : ""}${["autorizada","contingencia"].includes(n.status) ? `<button class="btn s" onclick="consultarNota('${n.id}','${nomeModelo(n.modelo)} nº ${Number(n.numero)}')">🖨 Imprimir</button> ` : ""}${Number(n.modelo) === 55 && n.status === "autorizada" ? `<button class="btn s" onclick="cartaAbrir('${n.id}')">Carta de correção</button> ` : ""}${n.venda_id && n.vendas ? `<button class="btn s" onclick="abrirVendaDaNota('${n.venda_id}','${n.criado_em}')">Ver venda</button>` : ""}</td></tr>`).join("")}</table></div>
     ${L.length > 300 ? `<div class="muted">Mostrando 300 de ${L.length}. Use a busca ou os filtros.</div>` : ""}` : `<div class="muted">Nenhuma nota ${N.q || N.tipo || N.sit ? "com esse filtro" : "neste mês"}.</div>`;
 }
 async function abrirVendaDaNota(id, quando){
@@ -765,7 +768,7 @@ async function abrirVendaDaNota(id, quando){
 }
 function baixarArquivo(blob, nome){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 async function xmlCancelamento(id){ const { data, error } = await sb.functions.invoke("nota-xml-cancelamento", { body: { id } }); return !error && data && data.xml || null; }
-const XML_COLS = "id,modelo,status,chave,xml:resposta->>Base64Xml,canc:cancelamento->>Base64Xml";
+const XML_COLS = "id,modelo,status,chave,xml:resposta->>Base64Xml,canc:cancelamento->>Base64Xml,cartas,devolucao_id";
 // completa o que faltar: nota sem XML é consultada no emissor; cancelamento sem XML é buscado à parte
 async function completarXml(n){
   if (!n.xml && n.status === "autorizada") { try { await nfServidor({ acao: "consultar", id: n.id }); const { data } = await sb.from("notas_fiscais").select(XML_COLS).eq("id", n.id).single(); if (data) n.xml = data.xml; } catch(e){} }
@@ -779,6 +782,7 @@ async function baixarXmlNota(id, bt){
     const n = await completarXml(data), tipo = { type: "application/xml" };
     if (!n.xml) return toast("O XML desta nota não está disponível agora. Tente de novo mais tarde.");
     baixarArquivo(new Blob([nfBytes(n.xml)], tipo), `${n.chave}-nota.xml`);
+    (n.cartas || []).forEach((c, k) => { if (c.xml) setTimeout(() => baixarArquivo(new Blob([nfBytes(c.xml)], tipo), `${n.chave}-carta-${c.seq}.xml`), 700 + 400 * k); });
     if (n.status === "cancelada") { if (n.canc) setTimeout(() => baixarArquivo(new Blob([nfBytes(n.canc)], tipo), `${n.chave}-cancelamento.xml`), 400); else toast("Baixei a nota. O XML do cancelamento ainda não está disponível."); }
   } catch(e) { toast("Não foi possível baixar: " + e.message); } finally { if (bt) bt.disabled = false; }
 }
@@ -793,19 +797,20 @@ async function baixarXmlMes(){
     for (const n of lista) {
       const x = porId[n.id]; if (!x) { falta.push(`${nomeModelo(n.modelo)} ${n.numero}: nota`); continue; }
       if (!x.xml || (x.status === "cancelada" && !x.canc)) { diz("Buscando XML que falta…"); await completarXml(x); }
-      const pasta = (Number(x.modelo) === 55 ? "NF-e" : "NFC-e") + (n.status === "cancelada" ? "/canceladas/" : "/autorizadas/");
+      const pasta = (x.devolucao_id ? "NF-e de devolucao" : Number(x.modelo) === 55 ? "NF-e" : "NFC-e") + (n.status === "cancelada" ? "/canceladas/" : "/autorizadas/");
       if (x.xml) z.file(pasta + n.chave + "-nota.xml", nfBytes(x.xml)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML da nota`);
+      (x.cartas || []).forEach(c => { if (c.xml) z.file(pasta + n.chave + `-carta-${c.seq}.xml`, nfBytes(c.xml)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML da carta de correção ${c.seq}`); });
       if (n.status === "cancelada") { if (x.canc) z.file(pasta + n.chave + "-cancelamento.xml", nfBytes(x.canc)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML do cancelamento`); }
     }
     const naFila = (N.dados || []).filter(n => ["contingencia","processando"].includes(n.status)); if (naFila.length) falta.push(`${naFila.length} nota(s) ainda aguardando a SEFAZ`);
-    const teste = nfAmb() === "homologacao", aut = lista.filter(n => n.status === "autorizada"), soma = aut.reduce((s, n) => s + Math.round(Number(n.valor || 0) * 100), 0) / 100;
+    const teste = nfAmb() === "homologacao", tot = L => L.reduce((s, n) => s + Math.round(Number(n.valor || 0) * 100), 0) / 100, aut = lista.filter(n => n.status === "autorizada" && !n.devolucoes), dev = lista.filter(n => n.status === "autorizada" && n.devolucoes), soma = tot(aut);
     // texto que começa com = + - @ viraria fórmula no Excel
     const cel = v => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
-    const csv = [["Tipo","Serie","Numero","Data","Situacao","Valor","Venda","Cliente","Chave","Protocolo","Cancelada em","Motivo"], ...[...lista].reverse().map(n => [nomeModelo(n.modelo), n.serie, n.numero, new Date(n.criado_em).toLocaleString("pt-BR"), n.status === "autorizada" ? "Autorizada" : "Cancelada",
-      Number(n.valor || 0).toFixed(2).replace(".", ","), n.vendas ? n.vendas.numero : "", n.vendas ? n.vendas.cliente_nome : "", "chave " + n.chave, "prot " + (n.protocolo || ""), n.cancelada_em ? new Date(n.cancelada_em).toLocaleString("pt-BR") : "", n.motivo_cancelamento || ""])].map(l => l.map(cel).join(";")).join("\r\n");
+    const csv = [["Tipo","Serie","Numero","Data","Situacao","Valor","Venda","Cliente","Chave","Protocolo","Cancelada em","Motivo"], ...[...lista].reverse().map(n => [nomeModelo(n.modelo) + (n.devolucoes ? " devolucao (entrada)" : ""), n.serie, n.numero, new Date(n.criado_em).toLocaleString("pt-BR"), n.status === "autorizada" ? "Autorizada" : "Cancelada",
+      Number(n.valor || 0).toFixed(2).replace(".", ","), n.vendas ? n.vendas.numero : "", (n.vendas || n.devolucoes || {}).cliente_nome || "", "chave " + n.chave, "prot " + (n.protocolo || ""), n.cancelada_em ? new Date(n.cancelada_em).toLocaleString("pt-BR") : "", n.motivo_cancelamento || ""])].map(l => l.map(cel).join(";")).join("\r\n");
     z.file("resumo.csv", "\ufeff" + csv);
     z.file("LEIA-ME.txt", ["\ufeff" + (teste ? "NOTAS DE TESTE, SEM VALOR FISCAL. NÃO LANÇAR NA CONTABILIDADE.\r\n" : ""), `${S.config.razao_social || ""} · CNPJ ${fmtDoc(S.config.cnpj || "")}`, `Notas emitidas pelo sistema da loja em ${mesNome(mes)}.`, "",
-      `Autorizadas: ${aut.length} (${brl(soma)})`, `Canceladas: ${lista.length - aut.length}`, `Números pulados: ${N.pulos.length ? N.pulos.join(" · ") : "nenhum"}`, `Vendas sem nota autorizada: ${N.semNota.length}`, "",
+      `Autorizadas: ${aut.length} (${brl(soma)})`, `Notas de devolução (entrada): ${dev.length} (${brl(tot(dev))})`, `Cartas de correção: ${lista.reduce((s, n) => s + (n.cartas || []).length, 0)}`, `Canceladas: ${lista.length - aut.length - dev.length}`, `Números pulados: ${N.pulos.length ? N.pulos.join(" · ") : "nenhum"}`, `Vendas sem nota autorizada: ${N.semNota.length}`, "",
       "Só entram as notas emitidas por este sistema. Notas de outro emissor não estão aqui.", falta.length ? "\r\nFALTOU NESTE ARQUIVO:\r\n" + falta.join("\r\n") : ""].join("\r\n"));
     diz("Compactando…");
     baixarArquivo(await z.generateAsync({ type: "blob", compression: "DEFLATE" }), `notas_${mes}_${soDig(S.config.cnpj || "")}${teste ? "_TESTE" : ""}.zip`);
@@ -1627,7 +1632,7 @@ function descItem(i, v){ S.venda.itens[i].desc = Math.min(100, Math.max(0, Numbe
 function remLinha(i){ S.venda.itens.splice(i, 1); salvarVenda(); renderLinhas(); renderLateral(); }
 
 const FORMAS = [["dinheiro","Dinheiro"],["cartao_debito","Débito"],["cartao_credito","Crédito"],["pix","PIX"]];
-const nomeForma = f => (FORMAS.find(x => x[0] === f) || [f, f])[1];
+const nomeForma = f => f === "credito_cliente" ? "Crédito da loja" : (FORMAS.find(x => x[0] === f) || [f, f])[1];
 function totais(){
   const V = S.venda, bruto = V.itens.reduce((s, l) => s + (l.preco || 0) * l.qtd, 0);
   const liq = V.descModo === "geral" ? bruto * (1 - (V.desc || 0)/100) : V.itens.reduce((s, l) => s + linhaSub(l), 0);
@@ -1642,7 +1647,9 @@ function pagamentos(){
     const val = f === "dinheiro" && Number(V.recebido) > t ? Number(V.recebido) : t;
     return [{ forma: f, valor: Math.round(val * 100) / 100 }];
   }
-  return (V.pagtos || []).filter(p => Number(p.valor) > 0).map(p => ({ forma: p.forma, valor: Math.round(Number(p.valor) * 100) / 100 }));
+  // crédito da loja entra só até o total: o que sobrar continua no crédito
+  let cab = t; return (V.pagtos || []).filter(p => Number(p.valor) > 0).map(p => { let valor = Math.round(Number(p.valor) * 100) / 100;
+    if (p.forma !== "credito_cliente") return { forma: p.forma, valor }; valor = Math.round(Math.min(valor, cab) * 100) / 100; cab -= valor; return { forma: p.forma, valor, vale_id: p.vale_id }; }).filter(p => p.valor > 0);
 }
 function renderLateral(){
   const V = S.venda, t = totais(), lim = S.perfil ? Number(S.perfil.limite_desconto) : 0, alto = pctDesc() > lim + 0.001;
@@ -1677,11 +1684,12 @@ function renderLateral(){
     ${!V.dividir ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${FORMAS.map(([k,l]) => chip(V.pagto===k, l, `setVenda('pagto','${k}')`)).join("")}</div>
       ${V.pagto === "dinheiro" ? `<div style="display:flex;gap:8px;align-items:center"><label class="muted" for="receb" style="white-space:nowrap">Valor recebido R$</label><input id="receb" class="inp" style="width:120px" type="number" step="0.01" min="0" value="${V.recebido || ""}" placeholder="${t.total.toFixed(2)}" onchange="setVenda('recebido',Number(this.value)||0)"></div>` : ""}
       <button class="link" style="align-self:flex-start" onclick="iniciarDivisao()">Dividir pagamento em mais de uma forma</button>`
-    : `<div style="display:flex;flex-direction:column;gap:6px">${(V.pagtos || []).map((p, i) => `<div style="display:flex;gap:6px;align-items:center">
+    : `<div style="display:flex;flex-direction:column;gap:6px">${(V.pagtos || []).map((p, i) => p.forma === "credito_cliente" ? `<div style="display:flex;gap:6px;align-items:center"><div class="msg" style="flex:1;padding:8px 10px;font-size:13px"><div><b>Crédito da loja nº ${esc(p.vale_num)}</b><br>saldo ${brl(p.saldo)}${p.saldo > t.total ? ` · sobra ${brl(p.saldo - t.total)} para depois` : ""}</div></div><button class="btn s" onclick="remPagto(${i})" aria-label="Tirar o crédito">✕</button></div>` : `<div style="display:flex;gap:6px;align-items:center">
         <select class="inp" style="flex:1" onchange="mudaPagto(${i},'forma',this.value)" aria-label="Forma">${FORMAS.map(([k,l]) => `<option value="${k}" ${p.forma===k?"selected":""}>${l}</option>`).join("")}</select>
         <input class="inp" style="width:110px" type="number" step="0.01" min="0" value="${p.valor || ""}" onchange="mudaPagto(${i},'valor',this.value)" aria-label="Valor">
         <button class="btn s" onclick="remPagto(${i})" aria-label="Remover forma">✕</button></div>`).join("")}
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="addPagto()">+ Outra forma</button>${falta > 0 ? `<button class="btn s" onclick="completarPagto()">Completar ${brl(falta)}</button>` : ""}<button class="btn s" onclick="setVenda('dividir',false)">Pagar com uma forma só</button></div></div>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" onclick="addPagto()">+ Outra forma</button>${falta > 0 ? `<button class="btn s" onclick="completarPagto()">Completar ${brl(falta)}</button>` : ""}${(V.pagtos || []).some(p => p.vale_id) ? "" : `<button class="btn s" onclick="setVenda('dividir',false)">Pagar com uma forma só</button>`}</div></div>`}
+    <button class="link" style="align-self:flex-start" onclick="credEscolher()">Usar crédito da loja (troca)</button>
   </div>
   <div class="card" style="display:flex;flex-direction:column;gap:8px">
     <div class="linha"><span>Subtotal</span><span class="num">${brl(t.bruto)}</span></div>
@@ -1695,7 +1703,7 @@ function renderLateral(){
     ${semFiscal && V.doc !== "Pedido sem nota" ? `<div class="muted" style="color:#8E2323">Há item sem dados fiscais (NCM/CSOSN/CFOP). Vai precisar disso para emitir a nota.</div>` : ""}
     ${V.doc !== "Pedido sem nota" && problemasNota(V).length ? `<div class="msg" style="font-size:13px;border-color:#E8B4B4;background:#FBEAEA">Antes de emitir a ${esc(V.doc)}, corrija:<ul style="margin:4px 0 0 18px">${problemasNota(V).map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
     <button class="btn p" style="width:100%;margin-top:6px" ${cx ? "" : "disabled"} onclick="finalizarVenda()">Finalizar venda</button>
-    <div class="muted" style="font-size:12px;text-align:center">${V.doc === "Pedido sem nota" ? "Grava a venda no caixa, sem nota." : "Grava a venda no caixa. A emissão da " + V.doc + " será ligada na próxima etapa."}</div>
+    <div class="muted" style="font-size:12px;text-align:center">${V.doc === "Pedido sem nota" ? "Grava a venda no caixa, sem nota." : "Grava a venda no caixa e emite a " + V.doc + "."}</div>
     <button class="btn" style="width:100%" onclick="abrirSalvarOrc()">${V.orcamentoId ? `Atualizar orçamento nº ${V.orcamentoNumero}` : "Salvar como orçamento"}</button>
     <button class="btn" style="width:100%" onclick="limparVenda()">Limpar venda</button>
   </div>`;
@@ -1707,7 +1715,7 @@ function addPagto(){ (S.venda.pagtos = S.venda.pagtos || []).push({ forma: "pix"
 function remPagto(i){ S.venda.pagtos.splice(i, 1); if (!S.venda.pagtos.length) S.venda.dividir = false; salvarVenda(); renderLateral(); }
 function completarPagto(){
   const t = totais().total, pago = pagamentos().reduce((s, p) => s + p.valor, 0);
-  const vazio = S.venda.pagtos.find(p => !Number(p.valor)) || (S.venda.pagtos.push({ forma: "pix", valor: "" }), S.venda.pagtos[S.venda.pagtos.length - 1]);
+  const vazio = S.venda.pagtos.find(p => !p.vale_id && !Number(p.valor)) || (S.venda.pagtos.push({ forma: "pix", valor: "" }), S.venda.pagtos[S.venda.pagtos.length - 1]);
   vazio.valor = Math.round((t - pago) * 100) / 100; salvarVenda(); renderLateral();
 }
 function vendaVazia(){ return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", cli: null, cpf: "", revenda: false, doc: "NFC-e", pagto: "dinheiro", descModo: "geral", desc: 0, acrescimo: 0, recebido: 0, dividir: false, pagtos: [], clienteDefinido: false }; }
@@ -1732,6 +1740,7 @@ async function finalizarVenda(){
   const V = S.venda, t = totais(), pg = pagamentos(), pago = pg.reduce((s, p) => s + p.valor, 0);
   if (!S.caixa) return aviso("O caixa está fechado. Abra o caixa para vender.");
   if (!V.itens.length) return toast("Adicione pelo menos um item.");
+  if (semNet() && pg.some(p => p.vale_id)) return aviso("Crédito da loja precisa de internet. Tire o crédito ou espere a conexão voltar.");
   if (V.itens.some(l => l.preco == null)) return toast("Há item sem preço. Defina o valor no item antes de finalizar.");
   if (pctDesc() > Number(S.perfil?.limite_desconto || 0) + 0.001 && !(S.perfil && S.perfil.pode_aprovar)) return toast("Desconto acima do seu limite: chame o gerente.");
   if (pago + 0.004 < t.total) return toast("O pagamento não cobre o total da venda.");
@@ -1787,7 +1796,7 @@ function filaTag(){
   t.className = "tag " + (ruim ? "d" : "w") + (n ? "" : " oculto"); t.textContent = `${ruim ? "⚠" : "⏳"} ${n} venda(s) guardada(s) neste aparelho`;
 }
 const errVenda = m => m.includes("CAIXA_FECHADO") ? "O caixa está fechado. Abra o caixa." : m.includes("CNPJ_USA_NFE") ? "Cliente com CNPJ: em Goiás a nota é a NF-e." : m.includes("CPF_OBRIGATORIO") ? "Venda de R$ 10.000,00 ou mais: informe o CPF do cliente."
-  : m.includes("CLIENTE_INCOMPLETO") ? "Complete o cadastro do cliente (CPF/CNPJ e endereço) para a NF-e." : m.includes("PAGAMENTO_INSUFICIENTE") ? "O pagamento não cobre o total da venda." : "Não foi possível finalizar: " + m;
+  : m.includes("CLIENTE_INCOMPLETO") ? "Complete o cadastro do cliente (CPF/CNPJ e endereço) para a NF-e." : m.includes("PAGAMENTO_INSUFICIENTE") ? "O pagamento não cobre o total da venda." : m.includes("CREDITO_") ? "O crédito da loja não tem mais esse saldo. Tire o crédito do pagamento e escolha de novo." : "Não foi possível finalizar: " + m;
 async function guardarVenda(reg){
   try { await filaGravar(reg); } catch(e) { return aviso("Não consegui guardar a venda neste aparelho (" + e.message + "). Ela continua na tela: não feche e conecte a internet."); }
   S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral();
@@ -1902,7 +1911,7 @@ async function desenharCaixa(cx, aberto){
     <div class="duas">
       <div class="principal">
         <div class="card"><div style="font-weight:600;margin-bottom:8px">Por forma de pagamento</div>
-          <table>${FORMAS.map(([k,l]) => `<tr><td>${l}</td><td class="num" style="text-align:right;font-weight:600">${brl(f[k] || 0)}</td></tr>`).join("")}</table></div>
+          <table>${[...FORMAS, ...(f.credito_cliente ? [["credito_cliente", "Crédito da loja (troca)"]] : [])].map(([k,l]) => `<tr><td>${l}</td><td class="num" style="text-align:right;font-weight:600">${brl(f[k] || 0)}</td></tr>`).join("")}</table>${Number(r.devolucoes) ? `<div style="border-top:1px solid var(--borda);margin-top:8px;padding-top:8px"><div class="linha"><b>Devoluções</b><b class="num">− ${brl(r.devolucoes)}</b></div>${Object.entries(r.estornos || {}).map(([k, x]) => `<div class="linha muted"><span>Devolvido em ${nomeForma(k)}</span><span class="num">${brl(x)}</span></div>`).join("")}${(c => c > 0.004 ? `<div class="linha muted"><span>Virou crédito</span><span class="num">${brl(c)}</span></div>` : "")(Number(r.devolucoes) - Object.values(r.estornos || {}).reduce((s, x) => s + Number(x), 0))}</div>` : ""}</div>
         <div class="card"><div style="font-weight:600;margin-bottom:8px">Vendas deste caixa</div>
           ${(vendas || []).length ? `<div class="scr" style="max-height:420px"><table><tr><th>Nº</th><th>Hora</th><th>Cliente</th><th>Doc.</th><th>Pagamento</th><th style="text-align:right">Total</th></tr>
           ${vendas.map(v => `<tr><td class="num">${v.numero}</td><td>${v.finalizada_em ? hora(v.finalizada_em) : ""}</td><td>${esc(v.cliente_nome || "")}</td><td><span class="tag c">${nomeDoc(v.documento)}</span>${v.status === "cancelada" ? ` <span class="tag d">Cancelada</span>` : ""}</td>
@@ -2834,8 +2843,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 43;
+const VERSAO = 44;
 const VERSOES = [
+  [44, "01/01/2027", "Devoluções e garantias: devolução do cliente com dinheiro de volta ou crédito para troca, peças para o fornecedor com relação para imprimir e acompanhamento, e crédito da loja como forma de pagamento. Nota de devolução e carta de correção da NF-e (em teste)."],
   [43, "01/01/2027", "Cancelamento: se a SEFAZ recusar o certificado por instabilidade (280/290), o sistema tenta mais duas vezes sozinho e explica o que fazer."],
   [42, "01/01/2027", "Venda sem internet: a venda é guardada no aparelho, com comprovante, e sobe sozinha quando a conexão volta, sem duplicar; a nota é emitida nessa hora. Aviso no topo com as vendas guardadas. O caixa não fecha enquanto houver venda por enviar."],
   [41, "01/01/2027", "Pesquisa com ou sem internet: as peças, marcas, códigos, preços e aplicações ficam guardados no aparelho e se atualizam sozinhos. O sistema também abre sem internet, se você já tiver entrado antes. No menu aparece quantas peças estão guardadas."],
@@ -3076,7 +3086,7 @@ function renderDetCli(){
     <div><div class="lbl">Endereço</div><div style="font-size:14px">${esc(end) || "—"}</div></div>
     <div style="background:var(--azul-cl);border-radius:10px;padding:12px 14px"><div class="lbl" style="color:var(--azul-txt)">Crédito disponível</div><div class="num" style="font-size:24px;font-weight:700;color:var(--azul-txt)">${brl(c.saldo_credito)}</div></div>
     <button class="btn" onclick="escolherCliente('${c.id}', ${esc(JSON.stringify(c.nome))});ir('venda')">Nova venda para este cliente</button>
-    <div class="muted" style="font-size:12px">Histórico de compras e devoluções aparece aqui quando as vendas começarem.</div>`;
+    <div class="muted" style="font-size:12px">O crédito vem das devoluções. Para usar, clique em "Usar crédito da loja" no pagamento da venda.</div>`;
 }
 
 /* ============================== DISTRIBUIDORES ============================== */
@@ -3089,7 +3099,7 @@ async function telaDist(){
       <input class="inp" id="dObs" placeholder="Observações (representante, política de troca e garantia)" aria-label="Observações">
       <div><button class="btn p" onclick="salvarDist()">Salvar distribuidor</button></div></div>` : ""}
     <div class="scr" id="listaDist"><div class="muted">Carregando…</div></div>
-    <div class="muted" style="margin-top:10px;font-size:12px">Devoluções em aberto e crédito a receber aparecem aqui quando as devoluções forem ativadas.</div></div>`;
+    <div class="muted" style="margin-top:10px;font-size:12px">As peças enviadas em garantia ficam em Devoluções e garantias › Para o fornecedor.</div></div>`;
   const { data } = await sb.from("fornecedores").select("*").eq("ativo", true).order("nome");
   $("#listaDist").innerHTML = (data || []).length ? `<table><tr><th>Distribuidor</th><th>Telefone</th><th>Prazo</th><th>Observações</th></tr>${data.map(d =>
     `<tr><td><div style="font-weight:600">${esc(d.nome)}</div><div class="muted num">${esc(fmtDoc(d.cnpj))}</div></td><td>${esc(d.telefone || "")}</td><td>${d.prazo_dias ? d.prazo_dias + " dias" : ""}</td><td class="muted">${esc(d.observacoes || "")}</td></tr>`).join("")}</table>`
@@ -3397,13 +3407,294 @@ async function telaFunc(){
     </table></div></div>`;
 }
 
+/* ============================== DEVOLUÇÕES, GARANTIAS E CRÉDITO ==============================
+   Quem calcula o valor e confere quantidade, prazo e caixa é o banco (registrar_devolucao). A tela só mostra a prévia. */
+const DEV_MOT = [["peca_errada", "Peça vendida errada"], ["defeito", "Peça com defeito"], ["desistiu", "Cliente desistiu"], ["outro", "Outro motivo"]];
+const DEV_PECA = [["venda", "Volta para a venda"], ["fornecedor", "Vai para o fornecedor"], ["descarte", "Descartar"]];
+const FORN_RES = [["credito", "Crédito no fornecedor"], ["reposicao", "Mandou outra peça"], ["dinheiro", "Devolveu o dinheiro"], ["recusada", "Recusou"]];
+const rotulo = (L, k) => (L.find(x => x[0] === k) || [k, k])[1];
+const podeAprovar = () => gerente() || !!(S.perfil && S.perfil.pode_aprovar);
+const optDev = (L, v, vazio) => (vazio ? `<option value="">${vazio}</option>` : "") + L.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+const errDev = e => { const m = (e && e.message) || ""; return semRede(e || {}) ? "Sem conexão. Confira a internet e tente de novo: não vai duplicar." : ({ CAIXA_FECHADO: "O caixa está fechado. Abra o caixa para fazer a devolução.", VENDA_NAO_FINALIZADA: "Esta venda está cancelada.", FORA_DO_PRAZO: `Passou do prazo de ${S.config.dias_devolucao || 7} dias: só o gerente pode fazer.`, QUANTIDADE_MAIOR: "A quantidade é maior do que o cliente ainda tem para devolver.",
+  FALTA_FORMA: "Escolha como o dinheiro volta para o cliente.", PAGA_COM_CREDITO: "Esta venda foi paga com crédito da loja: devolver em dinheiro só com o gerente.", SO_GERENTE: "Só o gerente pode fazer isso.", CAIXA_JA_FECHADO: "O caixa desta devolução já foi fechado.", TEM_NOTA: "Cancele a nota de devolução primeiro.", PECA_ENVIADA: "A peça já foi enviada ao fornecedor.", CREDITO_USADO: "O crédito já foi usado pelo cliente.", SEM_SALDO: "Este crédito não tem mais saldo.", JA_CANCELADA: "Esta devolução já está cancelada." }[Object.keys({ CAIXA_FECHADO: 1, VENDA_NAO_FINALIZADA: 1, FORA_DO_PRAZO: 1, QUANTIDADE_MAIOR: 1, FALTA_FORMA: 1, PAGA_COM_CREDITO: 1, SO_GERENTE: 1, CAIXA_JA_FECHADO: 1, TEM_NOTA: 1, PECA_ENVIADA: 1, CREDITO_USADO: 1, SEM_SALDO: 1, JA_CANCELADA: 1 }).find(k => m.includes(k))] || "Não foi possível: " + m); };
+S.dev = { aba: "nova", q: "", v: null, forn: "separada", marc: new Set() };
+function telaDev(){
+  const D = S.dev, abas = [["nova", "Nova devolução"], ["forn", "Para o fornecedor"], ["hist", "Histórico"], ["cred", "Créditos de clientes"]];
+  $("#tela").innerHTML = `<div class="abas-painel" role="tablist">${abas.map(([k, l]) => `<button role="tab" aria-selected="${D.aba === k}" class="aba ${D.aba === k ? "on" : ""}" onclick="S.dev.aba='${k}';telaDev()">${l}</button>`).join("")}</div><div id="devCont" style="display:flex;flex-direction:column;gap:14px"></div>`;
+  ({ nova: devNova, forn: devForn, hist: devHist, cred: devCred })[D.aba]();
+}
+const devErro = e => { const c = $("#devCont"); if (c) c.innerHTML = `<div class="card muted">Não consegui carregar: ${esc(semRede(e) ? "sem conexão com a internet." : e.message)}</div>`; };
+async function devForns(){ const { data } = await sb.from("fornecedores").select("id,nome").eq("ativo", true).order("nome"); return S.dev.fs = (data || []).map(f => [f.id, f.nome]); }
+
+/* ---- nova devolução ---- */
+function devNova(){
+  if (S.dev.v) return devForm();
+  $("#devCont").innerHTML = `${S.caixa ? "" : `<div class="msg" style="border-color:#D97706;background:#FFFBF2"><div><b>Caixa fechado.</b> Abra o caixa para fazer a devolução. <button class="link" onclick="irCaixa()">Abrir o caixa</button></div></div>`}
+    <div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="font-weight:600">Qual venda?</div>
+      <input id="devQ" class="inp" autocomplete="off" placeholder="Número da venda, cliente ou peça" aria-label="Buscar venda" value="${esc(S.dev.q)}">
+      <div id="devRes" class="scr"><div class="muted">Carregando…</div></div></div>`;
+  const q = $("#devQ"); q.addEventListener("input", debounce(() => { S.dev.q = q.value; devBuscar(); }, 300)); q.focus(); devBuscar();
+}
+let devSeq = 0;
+async function devBuscar(){
+  const q = S.dev.q.trim(), seq = ++devSeq, sel = () => sb.from("vendas").select("id,numero,cliente_nome,total,finalizada_em,documento,venda_itens(descricao,quantidade)").eq("status", "finalizada").order("finalizada_em", { ascending: false }).limit(20);
+  let r;
+  if (!q) r = await sel();
+  else if (/^\d{1,7}$/.test(q)) r = await sel().eq("numero", Number(q));
+  else { const t = "%" + q.replace(/[%_,()]/g, " ").trim().split(/\s+/).join("%") + "%";
+    const [a, p] = await Promise.all([sel().ilike("cliente_nome", t), sb.from("venda_itens").select("venda_id").ilike("descricao", t).limit(60)]);
+    const ids = [...new Set((p.data || []).map(x => x.venda_id))], b = ids.length ? await sel().in("id", ids) : { data: [] };
+    const vistos = new Set(); r = { error: a.error || p.error || b.error, data: [...(a.data || []), ...(b.data || [])].filter(v => !vistos.has(v.id) && vistos.add(v.id)).sort((x, y) => x.finalizada_em < y.finalizada_em ? 1 : -1).slice(0, 30) }; }
+  const box = $("#devRes"); if (seq !== devSeq || !box) return;
+  if (r.error) { box.innerHTML = `<div class="muted">${esc(errDev(r.error))}</div>`; return; }
+  box.innerHTML = r.data.length ? `${q ? "" : `<div class="muted" style="margin-bottom:4px">Últimas vendas</div>`}<table>${r.data.map(v => `<tr style="cursor:pointer" onclick="devAbrir('${v.id}')"><td class="num"><b>${v.numero}</b></td><td>${dataHora(v.finalizada_em)}<div class="muted" style="font-size:12px">${esc(v.cliente_nome || "")}</div></td>
+    <td>${v.venda_itens.map(i => `${Number(i.quantidade)} × ${esc(i.descricao)}`).join("<br>")}</td><td class="num" style="text-align:right">${brl(v.total)}</td><td style="text-align:right"><button class="btn s">Devolver</button></td></tr>`).join("")}</table>` : `<div class="muted">Nenhuma venda encontrada.</div>`;
+}
+async function devAbrir(id){
+  const [{ data: v, error }] = await Promise.all([sb.from("vendas").select("*,venda_itens(*),venda_pagamentos(*),notas_fiscais(id,modelo,status,numero,criado_em,ambiente),devolucoes(id,numero,status,valor,devolucao_itens(venda_item_id,quantidade))").eq("id", id).single(), devForns(), carregarCaixa()]);
+  if (error) return toast(errDev(error));
+  const D = S.dev; if (S.tela !== "dev") ir("dev");
+  const ja = {}; v.devolucoes.filter(d => d.status === "feita").forEach(d => d.devolucao_itens.forEach(i => ja[i.venda_item_id] = (ja[i.venda_item_id] || 0) + Number(i.quantidade)));
+  Object.assign(D, { aba: "nova", v, chave: crypto.randomUUID(), motivo: "", destino: "", forma: "", obs: "", tel: "", nome: "",
+    itens: v.venda_itens.map(i => { const resta = Math.round((Number(i.quantidade) - (ja[i.id] || 0)) * 1000) / 1000; return { i, ja: ja[i.id] || 0, resta, qtd: v.venda_itens.length === 1 ? resta : 0, peca: "venda", forn: "", defeito: "" }; }) });
+  telaDev();
+}
+const devValor = () => { const v = S.dev.v, f = Number(v.subtotal) > 0 ? Number(v.total) / Number(v.subtotal) : 1, r = x => Math.round(x * 100 + 1e-7) / 100;
+  const feito = v.devolucoes.filter(d => d.status === "feita").reduce((s, d) => s + Number(d.valor), 0);
+  return Math.max(0, Math.min(r(S.dev.itens.reduce((s, x) => s + (x.qtd ? r(Number(x.i.total) * f * (x.ja + x.qtd) / Number(x.i.quantidade)) - r(Number(x.i.total) * f * x.ja / Number(x.i.quantidade)) : 0), 0)), r(Number(v.total) - feito))); };
+function devSet(k, v){ const D = S.dev; if (k === "motivo") D.itens.forEach(x => x.peca = v === "defeito" ? "fornecedor" : x.peca === "fornecedor" && D.motivo === "defeito" ? "venda" : x.peca); D[k] = v; devForm(); }
+function devIt(i, k, v){ const x = S.dev.itens[i]; x[k] = k === "qtd" ? Math.max(0, Math.min(x.resta, Number(v) || 0)) : v; if (["qtd", "peca"].includes(k)) devForm(); }
+function devForm(){
+  const D = S.dev, v = D.v, n = notaDaVenda((v.notas_fiscais || []).filter(x => x.ambiente === nfAmb())), dias = Number(S.config.dias_devolucao || 7), fora = Date.now() - new Date(v.finalizada_em) > dias * 864e5, val = devValor();
+  const chip = (c, k, l) => `<button class="chip ${D[c] === k ? "on" : ""}" aria-pressed="${D[c] === k}" onclick="devSet('${c}','${k}')">${l}</button>`, leva = D.itens.some(x => x.qtd && x.peca === "fornecedor"), total = D.itens.every(x => x.qtd === x.resta) && !v.devolucoes.some(d => d.status === "feita");
+  const dicaCancelar = total && D.motivo !== "defeito" && S.caixa && S.caixa.id === v.caixa_id && gerente() && (!n || !NF_VIVA.includes(n.status) || n.status === "autorizada" && !nfPrazo(n).fora);
+  const semEstoque = D.itens.every(x => !x.resta);
+  $("#devCont").innerHTML = `<div class="duas"><div class="principal"><div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div style="font-size:18px;font-weight:700">Venda nº ${v.numero}</div><div class="muted">${dataHora(v.finalizada_em)} · ${esc(v.cliente_nome || "")} · ${brl(v.total)}</div></div><button class="btn s" onclick="S.dev.v=null;telaDev()">Trocar venda</button></div>
+      ${fora ? `<div class="msg" style="border-color:#E8D9A0;background:#FBF4DC"><div>Passou do prazo de ${dias} dias da loja. ${podeAprovar() ? "Você pode liberar." : "Só o gerente pode fazer."} Peça com defeito tem garantia legal de 90 dias.</div></div>` : ""}
+      <div class="lbl">Por que está devolvendo?</div><div style="display:flex;flex-wrap:wrap;gap:8px">${DEV_MOT.map(([k, l]) => chip("motivo", k, l)).join("")}</div>
+      <div class="lbl">O que está voltando?</div>
+      ${D.itens.map((x, k) => `<div style="border:1px solid var(--borda);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;${x.qtd ? "border-color:var(--azul)" : ""}">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1 1 220px"><b style="font-size:14px">${esc(x.i.descricao)}</b><div class="muted" style="font-size:12px">${Number(x.i.quantidade)} × ${brl(x.i.preco_unitario)}${x.ja ? ` · já devolvido: ${x.ja}` : ""}</div></div>
+          ${x.resta ? `<div class="qty"><button class="btn s" aria-label="Diminuir" onclick="devIt(${k},'qtd',${x.qtd - 1})">−</button><span class="num">${x.qtd}</span><button class="btn s" aria-label="Aumentar" onclick="devIt(${k},'qtd',${x.qtd + 1})">+</button></div>` : `<span class="tag c">Tudo devolvido</span>`}</div>
+        ${x.qtd ? `<div class="grade2"><select class="inp" aria-label="Destino da peça" onchange="devIt(${k},'peca',this.value)">${optDev(DEV_PECA, x.peca)}</select>
+          ${x.peca === "fornecedor" ? `<select class="inp" aria-label="Fornecedor" onchange="devIt(${k},'forn',this.value)">${optDev(D.fs, x.forn, "Fornecedor: definir depois")}</select><input class="inp" maxlength="300" placeholder="Defeito ou observação para o fornecedor" aria-label="Defeito" value="${esc(x.defeito)}" oninput="S.dev.itens[${k}].defeito=this.value">` : ""}</div>` : ""}</div>`).join("")}
+      ${leva && !v.cliente_id ? `<div class="grade2"><input class="inp" maxlength="80" placeholder="Nome do cliente (opcional)" aria-label="Nome do cliente" value="${esc(D.nome)}" oninput="S.dev.nome=this.value"><input class="inp" maxlength="20" inputmode="tel" placeholder="Telefone para avisar (opcional)" aria-label="Telefone" value="${esc(D.tel)}" oninput="S.dev.tel=this.value"></div>` : ""}
+      <input class="inp" maxlength="300" placeholder="Observação (opcional)" aria-label="Observação" value="${esc(D.obs)}" oninput="S.dev.obs=this.value"></div></div>
+    <div class="lateral"><div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <div class="lbl">O que o cliente recebe?</div><div style="display:flex;flex-wrap:wrap;gap:8px">${chip("destino", "credito", "Trocar / deixar crédito")}${chip("destino", "dinheiro", "Devolver o dinheiro")}</div>
+      ${D.destino === "credito" ? `<div class="muted">Gera um crédito com número. Use já na próxima venda (troca) ou em outro dia.</div>` : ""}
+      ${D.destino === "dinheiro" ? `<div class="lbl">Devolver por</div><div style="display:flex;flex-wrap:wrap;gap:8px">${FORMAS.map(([k, l]) => chip("forma", k, l)).join("")}</div>${D.forma === "dinheiro" ? `<div class="muted">Sai da gaveta do caixa atual.</div>` : D.forma ? `<div class="muted">Faça o estorno na maquininha ou no banco: o sistema só registra.</div>` : ""}<div class="muted">A venda foi paga em ${[...new Set(v.venda_pagamentos.map(p => nomeForma(p.forma)))].join(" + ")}.</div>` : ""}
+      <div class="total"><span style="font-weight:600">Valor da devolução</span><b class="num">${brl(val)}</b></div>
+      ${dicaCancelar ? `<div class="msg"><div>É a venda inteira e ainda dá para <b>cancelar</b>. É mais simples e não precisa de nota de devolução. <button class="link" onclick="abrirVendaDaNota('${v.id}','${v.finalizada_em}')">Abrir a venda para cancelar</button></div></div>` : ""}
+      <div id="devMsg" role="alert"></div>
+      <button class="btn p" id="devOk" style="width:100%" ${S.caixa && !semEstoque ? "" : "disabled"} onclick="devConfirmar()">Confirmar devolução</button>${S.caixa ? "" : `<div class="muted">Abra o caixa para confirmar. <button class="link" onclick="irCaixa()">Abrir o caixa</button></div>`}</div></div></div>`;
+}
+async function devConfirmar(){
+  const D = S.dev, L = D.itens.filter(x => x.qtd > 0), erro = t => { $("#devMsg").innerHTML = `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">${esc(t)}</div>`; };
+  if (!D.motivo) return erro("Escolha o motivo."); if (!L.length) return erro("Informe a quantidade que está voltando."); if (!D.destino) return erro("Escolha o que o cliente recebe."); if (D.destino === "dinheiro" && !D.forma) return erro("Escolha como o dinheiro volta.");
+  if (semNet()) return erro("Devolução precisa de internet.");
+  const bt = $("#devOk"); bt.disabled = true; bt.textContent = "Salvando…";
+  const { data, error } = await sb.rpc("registrar_devolucao", { p: { chave: D.chave, venda_id: D.v.id, motivo: D.motivo, destino: D.destino, forma: D.forma, observacao: D.obs, cliente_nome: D.nome, telefone: D.tel, itens: L.map(x => ({ venda_item_id: x.i.id, qtd: x.qtd, peca: x.peca, fornecedor_id: x.forn, defeito: x.defeito })) } });
+  if (error) { bt.disabled = false; bt.textContent = "Confirmar devolução"; return erro(errDev(error)); }
+  D.v = null; D.aba = "hist"; telaDev(); devPronta(data.id);
+}
+const DEV_COLS = "*,vendas(numero,finalizada_em,documento,notas_fiscais(id,modelo,status,numero,ambiente)),clientes(indicador_ie),devolucao_itens(*),vales(*),notas_fiscais(id,modelo,status,serie,numero,mensagem_sefaz,criado_em,ambiente)";
+const devNota = d => notaDaVenda((d.notas_fiscais || []).filter(n => n.ambiente === nfAmb()));
+// nota de devolução só existe quando a venda teve nota; cliente com inscrição estadual emite a dele
+const devPedeNota = d => d.status === "feita" && Number(d.valor) > 0 && d.vendas.notas_fiscais.some(n => n.ambiente === nfAmb() && n.status === "autorizada");
+const devIe = d => d.clientes && Number(d.clientes.indicador_ie) === 1;
+async function devPronta(id){
+  const { data: d, error } = await sb.from("devolucoes").select(DEV_COLS).eq("id", id).single(); if (error) return toast("Devolução salva.");
+  S.devVista = d; const va = d.vales[0], nota = devPedeNota(d), forn = d.devolucao_itens.some(i => i.peca === "fornecedor"); nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">Devolução nº ${d.numero} registrada</div>
+    <div class="msg" style="border-color:#A9D5B8;background:#DFF1E5"><div>${va ? `<b>Crédito nº ${va.numero}: ${brl(va.saldo)}</b>` : `<b>Devolva ${brl(d.valor)}</b> ao cliente (${nomeForma(d.forma)}).`}</div></div>
+    ${forn ? `<div class="muted">A peça já está na aba "Para o fornecedor".</div>` : ""}
+    ${nota ? devIe(d) ? `<div class="muted">Este cliente tem inscrição estadual: peça a ele a nota de devolução.</div>` : `<div class="muted">A venda teve nota: falta emitir a nota de devolução.</div>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${va ? `<button class="btn p" data-foco onclick="fecharNota();credUsar('${va.id}')">Usar agora em outra venda</button>` : ""}${nota && !devIe(d) ? `<button class="btn ${va ? "" : "p"}" onclick="devEmitir('${d.id}',${d.numero})">Emitir nota de devolução</button>` : ""}
+      <button class="btn" onclick="devImprimir()">🖨 Comprovante</button><button class="btn" onclick="fecharNota()">Fechar</button></div>`);
+}
+async function devServidor(corpo){
+  const { data, error } = await sb.functions.invoke("nota-devolucao", { body: corpo });
+  if (error) { let m = ""; try { m = (await error.context.json()).erro; } catch(e){} throw new Error(m || "Não consegui falar com o servidor. Confira a internet e consulte a situação antes de tentar de novo."); }
+  if (!data || data.erro) throw new Error(data && data.erro || "O servidor não respondeu."); return data;
+}
+const devRecarrega = () => { if (S.tela === "dev" && S.dev.aba === "hist") devHist(); else if ($("#nLista")) painelNotas(); };
+async function devEmitir(id, num){
+  if (nfEmitindo) return; nfEmitindo = true; const titulo = `Devolução nº ${Number(num)}`; S.nfVenda = { id: null, dev: id, num: Number(num), titulo }; nfAoFechar = devRecarrega;
+  modalNota(`<div style="font-size:18px;font-weight:700">${titulo}</div><div role="status">Enviando a nota de devolução para a SEFAZ… pode levar até 1 minuto.</div><div class="muted">A devolução já está salva.</div>`);
+  try { mostrarNota(await devServidor({ acao: "emitir", id })); } catch(e) { mostrarNota({ status: "falha", mensagem: e.message }); } finally { nfEmitindo = false; }
+}
+function devConsultar(id, num, dev){ S.nfProxDev = { dev, num: Number(num) }; nfAoFechar = devRecarrega; consultarNota(id, `Devolução nº ${Number(num)}`); }
+
+/* ---- histórico ---- */
+async function devHist(){
+  const H = S.devH = S.devH || { dias: 30 };
+  $("#devCont").innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${[[1, "Hoje"], [30, "30 dias"], [90, "90 dias"], [365, "1 ano"]].map(([k, l]) => `<button class="chip ${H.dias === k ? "on" : ""}" onclick="S.devH.dias=${k};devHist()">${l}</button>`).join("")}<span style="flex:1"></span><span class="muted" id="devSoma"></span></div><div class="card" id="devLista"><div class="muted">Carregando…</div></div>`;
+  const h = new Date(), de = iso(new Date(h.getFullYear(), h.getMonth(), h.getDate() - H.dias + 1));
+  const { data, error } = await sb.from("devolucoes").select(DEV_COLS).gte("criado_em", de + "T00:00:00-03:00").order("criado_em", { ascending: false }).limit(300);
+  const box = $("#devLista"); if (!box) return; if (error) return devErro(error);
+  S.devL = data; const ok = data.filter(d => d.status === "feita"); $("#devSoma").textContent = `${ok.length} devolução(ões) · ${brl(ok.reduce((s, d) => s + Number(d.valor), 0))}`;
+  box.innerHTML = data.length ? `<div class="scr"><table><tr><th>Nº</th><th>Data / cliente</th><th>Peças</th><th>Cliente recebeu</th><th>Nota de devolução</th><th></th></tr>${data.map(d => { const n = devNota(d), viva = n && NF_VIVA.includes(n.status), b = [];
+    if (devPedeNota(d) && !viva && !devIe(d)) b.push(`<button class="btn s p" onclick="devEmitir('${d.id}',${d.numero})">Emitir nota</button>`);
+    if (viva) b.push(`<button class="btn s" onclick="devConsultar('${n.id}',${d.numero},'${d.id}')">${n.status === "processando" ? "Consultar" : "🖨 Nota"}</button>`);
+    b.push(`<button class="btn s" onclick="S.devVista=S.devL.find(x=>x.id==='${d.id}');devImprimir()">🖨 Comprovante</button>`);
+    if (gerente() && n && n.status === "autorizada") b.push(`<button class="btn s" style="color:#8E2323" onclick="devCancNota('${n.id}','${d.id}')">Cancelar nota</button>`);
+    if (gerente() && d.status === "feita" && !viva && S.caixa && S.caixa.id === d.caixa_id) b.push(`<button class="btn s" style="color:#8E2323" onclick="devCancelar('${d.id}')">Cancelar</button>`);
+    return `<tr style="${d.status === "cancelada" ? "opacity:.6" : ""}"><td class="num"><b>${d.numero}</b></td><td>${dataHora(d.criado_em)}<div class="muted" style="font-size:12px">${esc(d.cliente_nome || "")} · venda ${d.vendas.numero}</div></td>
+      <td>${d.devolucao_itens.map(i => `${Number(i.quantidade)} × ${esc(i.descricao)}<div class="muted" style="font-size:12px">${rotulo(DEV_PECA, i.peca)}</div>`).join("")}<div class="muted" style="font-size:12px">${rotulo(DEV_MOT, d.motivo)}${d.observacao ? " · " + esc(d.observacao) : ""}</div></td>
+      <td><b class="num">${brl(d.valor)}</b><div class="muted" style="font-size:12px">${d.vales[0] ? "Crédito nº " + d.vales[0].numero : d.forma ? nomeForma(d.forma) : ""}</div></td>
+      <td>${d.status === "cancelada" ? `<span class="tag d">Cancelada</span>` : n ? tagNota(n.status) + (n.numero ? `<div class="muted" style="font-size:12px">NF-e ${esc(n.numero)}</div>` : "") + (["rejeitada", "erro"].includes(n.status) ? `<div style="font-size:12px;max-width:240px">${esc(n.mensagem_sefaz || "")}</div>` : "") : !devPedeNota(d) ? `<span class="muted">Não precisa</span>` : devIe(d) ? `<span class="tag w">Pedir ao cliente</span>` : `<span class="tag w">Falta emitir</span>`}</td>
+      <td style="text-align:right"><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${b.join("")}</div></td></tr>`; }).join("")}</table></div>` : `<div class="muted">Nenhuma devolução nesse período.</div>`;
+}
+async function devCancelar(id){
+  const d = S.devL.find(x => x.id === id); if (!confirm(`Cancelar a devolução nº ${d.numero} de ${brl(d.valor)}? O dinheiro ou o crédito volta atrás.`)) return;
+  const { error } = await sb.rpc("cancelar_devolucao", { p_id: id }); if (error) return aviso(errDev(error)); toast("Devolução cancelada."); devHist();
+}
+function devCancNota(id, dev){
+  const d = S.devL.find(x => x.id === dev), n = devNota(d); S.vendaVista = null; nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">Cancelar a nota de devolução ${esc(n.numero)}</div><div class="muted">Prazo em Goiás: 24 horas. A devolução continua registrada.</div>
+    <label class="lbl" for="nfMot">Motivo (pelo menos 15 letras)</label><input id="nfMot" class="inp" maxlength="255" data-foco><div id="nfCancErro" role="alert"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" id="nfCancOk" onclick="confirmarCancelarNota('${id}')">Cancelar a nota</button><button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+}
+function devJanela(titulo, css, corpo, w = 420){
+  const j = window.open("", "_blank", `width=${w},height=640`); if (!j) return toast("Libere as janelas pop-up para imprimir.");
+  j.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${css}</style></head><body>${corpo}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),300)}<\/script></body></html>`); j.document.close();
+}
+function devImprimir(){
+  const d = S.devVista; if (!d) return; const c = S.config || {}, l = (a, b) => `<div class="l"><span>${a}</span><span>${b}</span></div>`, va = d.vales[0];
+  devJanela("Devolução " + d.numero, `@page{size:80mm auto;margin:3mm}body{font:12px/1.35 'Courier New',monospace;width:74mm;margin:0;color:#000}.c{text-align:center}.l{display:flex;justify-content:space-between;gap:6px}hr{border:0;border-top:1px dashed #000;margin:6px 0}`,
+    `<div class="c"><b>${esc(c.nome_fantasia || "")}</b><br>${c.cnpj ? "CNPJ " + esc(fmtDoc(c.cnpj)) : ""}</div><hr><div class="c"><b>DEVOLUÇÃO Nº ${d.numero}</b><br>NÃO É DOCUMENTO FISCAL</div><hr>
+    ${d.devolucao_itens.map(i => `<div>${esc(i.descricao)}${l(Number(i.quantidade) + " un", brl(i.valor))}</div>`).join("")}<hr>${l("<b>VALOR</b>", `<b>${brl(d.valor)}</b>`)}${va ? `<div class="c" style="border:1px solid #000;padding:6px;margin:6px 0"><b style="font-size:16px">CRÉDITO Nº ${va.numero}</b><br><b>${brl(va.valor)}</b><br>Apresente este número na próxima compra</div>` : l("Devolvido em", nomeForma(d.forma))}
+    <hr>Motivo: ${rotulo(DEV_MOT, d.motivo)}<br>Venda nº ${d.vendas.numero}<br>Cliente: ${esc(d.cliente_nome || "")}<br>${dataHora(d.criado_em)}<br><br><br><div class="c">______________________________<br>Assinatura do cliente</div>`);
+}
+
+/* ---- peças para o fornecedor ---- */
+const FORN_COLS = "*,fornecedores(nome,cnpj,telefone),item_marcas(codigo_interno)";
+async function devForn(){
+  const D = S.dev; D.marc = new Set();
+  $("#devCont").innerHTML = `<div class="card muted">Carregando…</div>`;
+  const q = sb.from("pecas_fornecedor").select(FORN_COLS).order("criado_em", { ascending: D.forn !== "resolvida" }).limit(500);
+  const [a, t] = await Promise.all([D.forn === "resolvida" ? q.eq("status", "resolvida") : q.in("status", ["separada", "enviada"]), devForns()]);
+  if (S.tela !== "dev" || S.dev.aba !== "forn") return; if (a.error) return devErro(a.error);
+  const todas = D.pecas = a.data, L = todas.filter(p => p.status === D.forn), cont = s => todas.filter(p => p.status === s).length, aberto = D.forn === "resolvida" ? null : todas;
+  const g = {}; L.forEach(p => (g[p.fornecedor_id || ""] = g[p.fornecedor_id || ""] || []).push(p)); const grupos = Object.entries(g).sort((x, y) => !x[0] ? -1 : !y[0] ? 1 : x[1][0].fornecedores.nome.localeCompare(y[1][0].fornecedores.nome));
+  const dias = d => Math.floor((Date.now() - new Date(d)) / 864e5);
+  $("#devCont").innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${[["separada", "Para enviar"], ["enviada", "Enviadas, aguardando"], ["resolvida", "Resolvidas"]].map(([k, l]) => `<button class="chip ${D.forn === k ? "on" : ""}" onclick="S.dev.forn='${k}';devForn()">${l}${aberto && k !== "resolvida" ? ` (${cont(k)})` : ""}</button>`).join("")}<span style="flex:1"></span><button class="btn p" onclick="fornNova()">+ Peça da loja</button></div>
+    ${grupos.map(([id, ps]) => `<div class="card" data-g="${id}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><div style="flex:1 1 200px"><b>${id ? esc(ps[0].fornecedores.nome) : "Falta escolher o fornecedor"}</b><div class="muted" style="font-size:12px">${ps.length} peça(s)${id && ps[0].fornecedores.telefone ? " · " + esc(ps[0].fornecedores.telefone) : ""}</div></div>
+      ${id && D.forn !== "resolvida" ? `<button class="btn s" onclick="fornRelacao('${id}')">🖨 Relação</button>${D.forn === "separada" ? `<button class="btn s p" onclick="fornEnviar('${id}')">Marcar como enviadas</button>` : ""}` : ""}</div>
+      <div class="scr"><table>${ps.map(p => `<tr>${id && D.forn !== "resolvida" ? `<td style="width:36px"><input type="checkbox" checked data-p="${p.id}" aria-label="Incluir na relação" style="width:20px;height:20px"></td>` : ""}<td><b style="font-size:14px">${Number(p.quantidade)} × ${esc(p.descricao)}</b><div style="font-size:13px"><span class="tag ${p.tipo === "garantia" ? "w" : "c"}">${p.tipo === "garantia" ? "Garantia" : "Devolução"}</span> ${esc(p.defeito || "")}</div>
+        <div class="muted" style="font-size:12px">nº ${p.numero} · ${p.origem === "cliente" ? "cliente " + esc([p.cliente_nome, p.cliente_telefone].filter(Boolean).join(" · ")) : "peça da loja"}${p.nota_compra ? " · nota de compra " + esc(p.nota_compra) : ""}${p.protocolo ? " · protocolo " + esc(p.protocolo) : ""}</div></td>
+        <td style="white-space:nowrap">${p.status === "resolvida" ? `<span class="tag ${p.resultado === "recusada" ? "d" : "o"}">${rotulo(FORN_RES, p.resultado)}</span>${p.valor_resultado ? `<div class="num">${brl(p.valor_resultado)}</div>` : ""}` : `<span class="muted">${p.status === "enviada" ? "enviada" : "separada"} há ${dias(p.enviada_em || p.criado_em)} dia(s)</span>`}</td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn s" onclick="fornEditar('${p.id}')">${id || p.status === "resolvida" ? "Editar" : "Escolher"}</button>${p.status === "enviada" ? ` <button class="btn s p" onclick="fornResolver('${p.id}')">Resolver</button>` : ""}</td></tr>`).join("")}</table></div></div>`).join("") || `<div class="card muted">${D.forn === "separada" ? "Nenhuma peça esperando envio. Elas entram aqui pela devolução do cliente ou pelo botão + Peça da loja." : D.forn === "enviada" ? "Nenhuma peça no fornecedor." : "Nenhuma peça resolvida ainda."}</div>`}`;
+}
+const fornMarcadas = id => [...document.querySelectorAll(`[data-g="${id}"] input[data-p]:checked`)].map(x => S.dev.pecas.find(p => p.id === x.dataset.p));
+async function fornMuda(ids, up){ const { error } = await sb.from("pecas_fornecedor").update({ ...up, atualizado_em: new Date().toISOString() }).in("id", ids); if (error) { aviso(errDev(error)); return false; } return true; }
+async function fornEnviar(id){
+  const L = fornMarcadas(id); if (!L.length) return toast("Marque pelo menos uma peça.");
+  if (!confirm(`Marcar ${L.length} peça(s) como enviada(s) para ${L[0].fornecedores.nome}?`)) return;
+  if (await fornMuda(L.map(p => p.id), { status: "enviada", enviada_em: new Date().toISOString() })) { toast("Peças marcadas como enviadas."); S.dev.forn = "enviada"; devForn(); }
+}
+function fornRelacao(id){
+  const L = fornMarcadas(id); if (!L.length) return toast("Marque pelo menos uma peça."); const c = S.config || {}, f = L[0].fornecedores;
+  devJanela("Relação de peças", `@page{size:A4;margin:14mm}body{font:12px/1.4 Arial,sans-serif;color:#000;margin:0}h1{font-size:16px;margin:12px 0 4px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #777;padding:5px 6px;text-align:left;vertical-align:top}.a{display:flex;gap:40px;margin-top:60px}.a div{flex:1;border-top:1px solid #000;padding-top:4px;text-align:center}`,
+    `<b>${esc(c.nome_fantasia || "")}</b> · ${esc(c.razao_social || "")}<br>CNPJ ${esc(fmtDoc(c.cnpj || ""))} · IE ${esc(c.inscricao_estadual || "")}<br>${esc([c.logradouro, c.numero, c.bairro, c.municipio && c.municipio + "/" + c.uf].filter(Boolean).join(", "))} · ${esc(c.telefone || "")}
+    <h1>Relação de peças para garantia / devolução</h1>Para: <b>${esc(f.nome)}</b>${f.cnpj ? " · CNPJ " + esc(fmtDoc(f.cnpj)) : ""}<br>Data: ${new Date().toLocaleDateString("pt-BR")} · Não é documento fiscal
+    <table><tr><th>Nº</th><th>Peça</th><th>Qtd.</th><th>Tipo</th><th>Defeito / motivo</th><th>Nota de compra</th></tr>${L.map(p => `<tr><td>${p.numero}</td><td>${esc(p.descricao)}</td><td>${Number(p.quantidade)}</td><td>${p.tipo === "garantia" ? "Garantia" : "Devolução"}</td><td>${esc(p.defeito || "")}</td><td>${esc(p.nota_compra || "")}</td></tr>`).join("")}</table>
+    <div class="a"><div>Entregue por</div><div>Recebido por (nome, data e assinatura)</div></div>`, 900);
+}
+// serve para editar e para incluir peça da própria loja
+function fornForm(p, titulo, acao){
+  modalNota(`<div style="font-size:18px;font-weight:700">${titulo}</div><div><b>${esc(p.descricao)}</b></div>
+    <label class="lbl" for="pfForn">Fornecedor</label><select id="pfForn" class="inp">${optDev(S.dev.fs, p.fornecedor_id, "Definir depois")}</select>${S.dev.fs.length ? "" : `<div class="muted">Nenhum cadastrado. Cadastre em Clientes e distribuidores › Distribuidores.</div>`}
+    <div class="grade2"><div><label class="lbl" for="pfTipo">Tipo</label><select id="pfTipo" class="inp">${optDev([["garantia", "Garantia (defeito)"], ["devolucao", "Devolução (peça errada)"]], p.tipo)}</select></div><div><label class="lbl" for="pfQtd">Quantidade</label><input id="pfQtd" class="inp" type="number" min="1" step="1" value="${Number(p.quantidade)}" ${p.origem === "cliente" ? "disabled" : ""}></div></div>
+    <label class="lbl" for="pfDef">Defeito / motivo</label><input id="pfDef" class="inp" maxlength="300" value="${esc(p.defeito || "")}">
+    <div class="grade2"><div><label class="lbl" for="pfNota">Nota de compra</label><input id="pfNota" class="inp" maxlength="60" placeholder="número ou chave" value="${esc(p.nota_compra || "")}"></div><div><label class="lbl" for="pfProt">Protocolo do fornecedor</label><input id="pfProt" class="inp" maxlength="60" value="${esc(p.protocolo || "")}"></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="${acao}">Salvar</button>${p.id && p.status !== "resolvida" ? `<button class="btn" style="color:#8E2323" onclick="fornTirar('${p.id}')">Tirar da lista</button>` : ""}<button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+}
+const fornCampos = () => ({ fornecedor_id: $("#pfForn").value || null, tipo: $("#pfTipo").value, quantidade: Math.max(1, Number($("#pfQtd").value) || 1), defeito: $("#pfDef").value.trim() || null, nota_compra: $("#pfNota").value.trim() || null, protocolo: $("#pfProt").value.trim() || null });
+function fornEditar(id){ nfAoFechar = null; fornForm(S.dev.pecas.find(p => p.id === id), "Peça para o fornecedor", `fornSalvar('${id}')`); }
+async function fornSalvar(id){ if (await fornMuda([id], fornCampos())) { fecharNota(); toast("Salvo."); devForn(); } }
+async function fornTirar(id){ if (!confirm("Tirar esta peça da lista do fornecedor?")) return; if (await fornMuda([id], { status: "cancelada" })) { fecharNota(); devForn(); } }
+function fornResolver(id){
+  const p = S.dev.pecas.find(x => x.id === id); nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">O que o fornecedor fez?</div><div>${Number(p.quantidade)} × ${esc(p.descricao)}</div>
+    <select id="prRes" class="inp" aria-label="Resultado" onchange="$('#prValBox').classList.toggle('oculto',!['credito','dinheiro'].includes(this.value))">${optDev(FORN_RES, "credito")}</select>
+    <div id="prValBox" style="display:flex;gap:10px;align-items:center"><label class="lbl" for="prVal">Valor (R$)</label><input id="prVal" class="inp" type="number" step="0.01" min="0" style="width:160px"></div>
+    <label class="lbl" for="prObs">Observação</label><input id="prObs" class="inp" maxlength="300" value="${esc(p.observacao || "")}">${p.origem === "cliente" && (p.cliente_nome || p.cliente_telefone) ? `<div class="muted">Cliente: ${esc([p.cliente_nome, p.cliente_telefone].filter(Boolean).join(" · "))}</div>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="fornFechar('${id}')">Concluir</button><button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+}
+async function fornFechar(id){ const r = $("#prRes").value, v = Number($("#prVal").value); if (await fornMuda([id], { status: "resolvida", resolvida_em: new Date().toISOString(), resultado: r, valor_resultado: ["credito", "dinheiro"].includes(r) && v > 0 ? v : null, observacao: $("#prObs").value.trim() || null })) { fecharNota(); toast("Resolvido."); devForn(); } }
+function fornNova(){
+  nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">Peça da loja para o fornecedor</div><div class="muted">Para peça comprada errada, que chegou com defeito ou parada na prateleira.</div><input id="fnQ" class="inp" data-foco autocomplete="off" placeholder="Código, título ou ID da peça" aria-label="Buscar peça"><div id="fnRes" class="scr" style="max-height:46vh"></div><div><button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+  const q = $("#fnQ"); q.addEventListener("input", debounce(() => fornBuscar(q.value), 300));
+}
+let fnSeq = 0;
+async function fornBuscar(q){
+  q = q.trim(); const seq = ++fnSeq; if (q.length < 2) { $("#fnRes").innerHTML = ""; return; }
+  const [a, b] = await Promise.all([buscaPecas("buscar_codigo", { p_q: q, p_limite: 15 }), buscaPecas("buscar_titulo", { p_q: q, p_limite: 15 })]), ids = [...new Set([...(a.data || []), ...(b.data || [])].map(r => r.item_id))].slice(0, 20);
+  const { data, error } = ids.length ? await sb.from("itens").select("id,titulo,item_marcas(id,marca,codigo,codigo_norm,ativo,ordem)").in("id", ids) : { data: [] };
+  if (seq !== fnSeq || !$("#fnRes")) return; const por = Object.fromEntries((data || []).map(x => [x.id, x])); S.fnM = {}; const nq = norm(q);
+  $("#fnRes").innerHTML = ids.map(i => por[i]).filter(Boolean).map(it => `<div class="etq-it"><div style="font-weight:600;font-size:14px">${esc(it.titulo)}</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${[...it.item_marcas].sort(ordMarca).map(m => { S.fnM[m.id] = `${it.titulo} - ${m.marca}${m.codigo ? " " + m.codigo : ""}`; return `<button class="btn s ${m.codigo_norm === nq ? "achou" : ""}" style="${m.ativo ? "" : "opacity:.55"}" onclick="fornIncluir('${m.id}')">${esc(m.marca)} · ${esc(m.codigo || "s/ código")}</button>`; }).join("")}</div></div>`).join("") || `<div class="muted">${error ? esc(errDev(error)) : "Nada encontrado."}</div>`;
+}
+function fornIncluir(m){ S.fnSel = { marca_id: m, descricao: S.fnM[m], quantidade: 1, tipo: "garantia", origem: "loja" }; fornForm(S.fnSel, "Peça da loja para o fornecedor", "fornGravar()"); }
+async function fornGravar(){ const { error } = await sb.from("pecas_fornecedor").insert({ marca_id: S.fnSel.marca_id, descricao: S.fnSel.descricao, origem: "loja", ...fornCampos() }); if (error) return aviso(errDev(error)); fecharNota(); toast("Peça incluída."); S.dev.forn = "separada"; devForn(); }
+
+/* ---- crédito do cliente ---- */
+async function devCred(){
+  $("#devCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px"><input id="crQ" class="inp" autocomplete="off" placeholder="Número do crédito ou nome do cliente" aria-label="Buscar crédito"><div id="crL" class="scr"><div class="muted">Carregando…</div></div></div>`;
+  const { data, error } = await sb.from("vales").select("*,devolucoes(numero)").gt("saldo", 0).order("criado_em", { ascending: false }).limit(500); if (error) return devErro(error); if (!$("#crL")) return;
+  const des = () => { const q = ptTxt($("#crQ").value).trim(), L = data.filter(v => !q || String(v.numero) === q || ptTxt(v.cliente_nome).includes(q));
+    $("#crL").innerHTML = L.length ? `<div class="muted">${L.length} crédito(s) em aberto · ${brl(L.reduce((s, v) => s + Number(v.saldo), 0))}</div><table>${L.map(v => `<tr><td><b>Crédito nº ${v.numero}</b><div class="muted" style="font-size:12px">${dataHora(v.criado_em)}${v.devolucoes ? " · devolução " + v.devolucoes.numero : ""}</div></td><td>${esc(v.cliente_nome || "")}</td><td class="num" style="text-align:right"><b>${brl(v.saldo)}</b>${Number(v.saldo) !== Number(v.valor) ? `<div class="muted" style="font-size:12px">de ${brl(v.valor)}</div>` : ""}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn s p" onclick="credUsar('${v.id}')">Usar na venda</button>${gerente() ? ` <button class="btn s" onclick="credDinheiro('${v.id}',${v.numero},${Number(v.saldo)})">Pagar em dinheiro</button>` : ""}</td></tr>`).join("")}</table>` : `<div class="muted">Nenhum crédito em aberto.</div>`; };
+  $("#crQ").addEventListener("input", des); des();
+}
+async function credDinheiro(id, num, saldo){ if (!confirm(`Pagar ${brl(saldo)} em dinheiro do crédito nº ${num}? O valor sai da gaveta do caixa.`)) return; const { error } = await sb.rpc("vale_em_dinheiro", { p_vale: id }); if (error) return aviso(errDev(error)); toast("Crédito pago em dinheiro."); devCred(); }
+// põe o crédito como forma de pagamento da venda que está na tela; se faltar valor, o botão Completar põe o resto
+async function credUsar(id){
+  const { data: v, error } = await sb.from("vales").select("*").eq("id", id).single(); if (error) return toast(errDev(error)); if (!(Number(v.saldo) > 0)) return toast("Este crédito já foi usado.");
+  const V = S.venda; V.pagtos = (V.dividir ? V.pagtos || [] : []).filter(p => p.vale_id !== v.id && (p.vale_id || Number(p.valor) > 0)); V.dividir = true;
+  V.pagtos.unshift({ forma: "credito_cliente", vale_id: v.id, vale_num: v.numero, saldo: Number(v.saldo), valor: Number(v.saldo) });
+  if (v.cliente_id && !V.clienteId) { Object.assign(V, { clienteId: v.cliente_id, clienteNome: v.cliente_nome, clienteDefinido: true, cli: null }); carregarClienteVenda(); }
+  salvarVenda(); if (S.tela !== "venda") ir("venda"); else { $("#modalCli").innerHTML = ""; renderLateral(); }
+  toast(`Crédito nº ${v.numero} de ${brl(v.saldo)} na venda.`);
+}
+async function credEscolher(){
+  if (semNet()) return toast("Usar crédito precisa de internet.");
+  nfAoFechar = null; modalNota(`<div style="font-size:18px;font-weight:700">Usar crédito da loja</div><input id="cuQ" class="inp" data-foco autocomplete="off" placeholder="Número do crédito ou nome do cliente" aria-label="Crédito"><div id="cuL" class="scr" style="max-height:46vh"><div class="muted">Carregando…</div></div><div><button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+  const { data, error } = await sb.from("vales").select("id,numero,saldo,cliente_id,cliente_nome").gt("saldo", 0).order("criado_em", { ascending: false }).limit(500); if (!$("#cuL")) return;
+  const usados = new Set((S.venda.pagtos || []).map(p => p.vale_id)), L = (data || []).filter(v => !S.venda.dividir || !usados.has(v.id)).sort((a, b) => (b.cliente_id && b.cliente_id === S.venda.clienteId) - (a.cliente_id && a.cliente_id === S.venda.clienteId));
+  const des = () => { const q = ptTxt($("#cuQ").value).trim(), F = L.filter(v => !q || String(v.numero) === q || ptTxt(v.cliente_nome).includes(q)).slice(0, 50);
+    $("#cuL").innerHTML = F.map(v => `<button class="cli-op" onclick="fecharNota();credUsar('${v.id}')"><span><b>nº ${v.numero}</b> · ${esc(v.cliente_nome || "")}</span><b class="num">${brl(v.saldo)}</b></button>`).join("") || `<div class="muted">${error ? esc(errDev(error)) : "Nenhum crédito em aberto."}</div>`; };
+  $("#cuQ").addEventListener("input", des); des();
+}
+
+/* ---- carta de correção (só NF-e) ---- */
+function cartaAbrir(id){
+  const n = (S.pNotas.dados || []).find(x => x.id === id); if (!n) return; const C = n.cartas || [], fora = Date.now() - new Date(n.criado_em) > 720 * 36e5; nfAoFechar = null;
+  modalNota(`<div style="font-size:18px;font-weight:700">Carta de correção da NF-e ${esc(n.numero)}</div>
+    <div class="msg"><div><b>Pode corrigir:</b> endereço do cliente (rua, número, bairro), observações, descrição da peça, transportadora.<br><b>Não pode:</b> valor, imposto, quantidade, preço, trocar o cliente (CPF/CNPJ) ou a data. Nesses casos, cancele a nota ou faça a devolução.</div></div>
+    ${C.length ? `<div class="muted">Já enviada(s): ${C.map(c => `<div>${c.seq}ª · ${dataHora(c.em)} · ${esc(c.texto)}</div>`).join("")}<b>A nova carta substitui a anterior:</b> escreva todas as correções juntas.</div>` : ""}
+    ${fora ? `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">Passou o prazo de 30 dias.</div>` : `<label class="lbl" for="ccTxt">O que corrigir (15 a 1.000 letras)</label><textarea id="ccTxt" class="inp" rows="4" style="min-height:110px;padding-top:10px" maxlength="1000" data-foco placeholder="ex.: No endereço do destinatário, onde se lê Rua 10, leia-se Rua 12.">${esc(C.length ? C[C.length - 1].texto : "")}</textarea>`}
+    <div id="ccErro" role="alert"></div><div style="display:flex;gap:8px;flex-wrap:wrap">${fora ? "" : `<button class="btn p" id="ccOk" onclick="cartaEnviar('${id}')">Enviar carta</button>`}<button class="btn" onclick="fecharNota()">Voltar</button></div>`);
+}
+async function cartaEnviar(id){
+  const t = $("#ccTxt").value.replace(/\s+/g, " ").trim(), bt = $("#ccOk"), erro = m => { $("#ccErro").innerHTML = m ? `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA">${esc(m)}</div>` : ""; };
+  if (t.length < 15) return erro("Escreva a correção com pelo menos 15 letras."); bt.disabled = true; bt.textContent = "Enviando…"; erro("");
+  try { const r = await devServidor({ acao: "carta", id, texto: t }); if (!r.ok) { bt.disabled = false; bt.textContent = "Enviar carta"; return erro("A SEFAZ não aceitou: " + r.mensagem); }
+    nfAoFechar = () => { if ($("#nLista")) painelNotas(); }; S.nfArq = r.arquivo || null;
+    modalNota(`<div style="font-size:18px;font-weight:700">Carta de correção registrada</div><div class="msg" style="border-color:#A9D5B8;background:#DFF1E5"><div><b>${r.seq}ª carta aceita pela SEFAZ.</b>${r.recuperada ? `<div>Um envio anterior já tinha sido aceito com este texto: "${esc(r.texto)}". Se não é o que você quer, envie outra carta.</div>` : ""}</div></div>${r.arquivo ? `<div id="nfQuadro"></div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${r.arquivo ? `<button class="btn p" data-foco onclick="imprimirNota()">🖨 Imprimir carta</button>` : ""}<button class="btn" onclick="fecharNota()">Fechar</button></div>`); if (r.arquivo) mostrarArquivoNota(r.arquivo);
+  } catch(e) { bt.disabled = false; bt.textContent = "Enviar carta"; erro(e.message); }
+}
+
 /* ============================== EM BREVE ============================== */
 const DESCR = {
   orc:"Salvar a venda como orçamento e abrir de novo com os preços atualizados.",
   enc:"Preço do distribuidor + margem, com as faixas de cartão e a impressão do orçamento de encomenda.",
   xml:"Ler o XML da nota de compra, ligar cada linha ao item pelo código de qualquer marca, registrar custo e quantidade e sugerir o preço de venda pela margem.",
-  dev:"Cliente devolve à loja ou loja devolve ao distribuidor: escolher itens, motivo e destino do valor (crédito, estorno ou troca) e gerar a nota de devolução.",
-  gar:"Peças e baterias enviadas em garantia ao distribuidor, e débitos de peças liberadas sem pagamento.",
+  gar:"Peças liberadas sem pagamento: quem levou, quanto deve e quando vai pagar.",
   etq:"Etiquetas com código interno e código de barras para as peças da loja.",
   fin:"Faturamento, lucro, gastos do mês e relatórios para o contador."
 };
