@@ -2257,8 +2257,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 34;
+const VERSAO = 35;
 const VERSOES = [
+  [35, "01/01/2027", "Primeira ligação com a Brasil NFe, só em ambiente de teste: na tela de dados fiscais, botões para testar a ligação e enviar NF-e e NFC-e de teste, sem valor fiscal."],
   [34, "31/12/2026", "Marcas em ordem alfabética e, dentro da marca, os códigos em ordem. Marca/código desativado vai para o fim da lista. Vale na ficha do item, na busca da venda, no catálogo e nas etiquetas."],
   [33, "31/12/2026", "Correções fiscais: CEST exigido sempre que o NCM tem CEST; cliente com CNPJ sai em NF-e; CPF na nota (obrigatório a partir de R$ 10.000); NF-e confere o endereço e grava o código do município (o CEP preenche sozinho); CFOP automático (venda de balcão = 5102); rótulos do regime IBS/CBS corrigidos."],
   [32, "30/12/2026", "Campos de busca (título, código e EAN) sempre em MAIÚSCULA. Item apagado no catálogo some das buscas do sistema na próxima atualização (não é apagado do banco; vendas e orçamentos antigos continuam). Se voltar no catálogo, volta no sistema."],
@@ -2610,6 +2611,15 @@ async function extrasFiscal(alvo){
   </details>
 
   <div class="card" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+    <div style="font-weight:700;font-size:17px">Emissão de notas · Brasil NFe <span class="tag d">Ambiente de teste</span></div>
+    <div class="muted">Por enquanto só emite nota de teste, sem valor fiscal. Nenhuma nota de verdade sai daqui.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn p" data-nf onclick="nfChamar('verificar')">1. Testar ligação</button>
+      <button class="btn" data-nf onclick="nfChamar('teste',55)">2. Enviar NF-e de teste</button>
+      <button class="btn" data-nf onclick="nfChamar('teste',65)">3. Enviar NFC-e de teste</button></div>
+    <div id="nfRes" role="status" aria-live="polite">${S.nfRes || ""}</div></div>
+
+  <div class="card" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
     <div style="font-weight:700;font-size:17px">Padrões da loja (valem para todas as peças)</div>
     <div class="muted">Já preenchidos igual ao sistema atual da loja. Ao salvar, o sistema reaplica em todos os itens.</div>
     <div class="grade2">
@@ -2650,6 +2660,54 @@ async function extrasFiscal(alvo){
     <div class="muted" id="ptConta"></div>
     <div class="scr" id="ptLista"></div></div>`;
   desenharTipos();
+}
+/* ---------- emissor (Brasil NFe), pela Edge Function nota-fiscal: travada em homologação no servidor ---------- */
+let nfOcupado = false;
+async function nfChamar(acao, modelo){
+  if (nfOcupado) return; nfOcupado = true;
+  const bts = document.querySelectorAll("[data-nf]"); bts.forEach(b => b.disabled = true);
+  const poe = h => { S.nfRes = h; const e = $("#nfRes"); if (e) e.innerHTML = h; };
+  poe(`<div class="muted">Aguarde, falando com a Brasil NFe… pode levar até 1 minuto.</div>`);
+  try {
+    const { data, error } = await sb.functions.invoke("nota-fiscal", { body: { acao, modelo } });
+    let erro = data && data.erro;
+    if (error) { try { erro = (await error.context.json()).erro; } catch(e){} erro = erro || "Não consegui falar com o servidor. Confira a internet e tente de novo."; }
+    if (!data || (erro && !("empresa" in data))) return poe(nfLinhas([["Resultado", erro || "Sem resposta", false]]));
+    poe(acao === "verificar" ? nfVerificacao(data) : nfTeste(data, modelo));
+    if (acao === "verificar" && data.preenchidos && data.preenchidos.length) data.preenchidos.forEach(k => S.config[k] = data.empresa[k]);
+  } catch(e) { poe(nfLinhas([["Resultado", "Erro inesperado: " + e.message, false]])); }
+  finally { nfOcupado = false; document.querySelectorAll("[data-nf]").forEach(b => b.disabled = false); }
+}
+// linhas: [rótulo, texto, true certo | false problema | null informação]
+const nfLinhas = L => `<div class="scr"><table>${L.map(([r, t, ok]) => `<tr><td style="white-space:nowrap"><b>${esc(r)}</b></td><td>${ok === true ? "✅ " : ok === false ? "❌ " : ""}${esc(t)}</td></tr>`).join("")}</table></div>`;
+function nfVerificacao(d){
+  const e = d.empresa, L = [];
+  if (!e) L.push(["Token e empresa", d.erro || "Sem resposta", false]);
+  else {
+    const falta = [["razao_social","razão social"],["inscricao_estadual","inscrição estadual"],["logradouro","rua"],["numero","número"],["bairro","bairro"],["codigo_municipio","cidade"],["uf","UF"],["cep","CEP"]].filter(([k]) => !e[k]).map(x => x[1]);
+    L.push(["Token", "Aceito pela Brasil NFe", true], ["Empresa", `${e.razao_social || "sem nome"} · CNPJ ${mascDocNf(e.cnpj)}`, null],
+      ["Inscrição estadual", e.inscricao_estadual || "não informada", !!e.inscricao_estadual], ["Regime", Number(e.crt) === 1 ? "Simples Nacional (1)" : "Está como " + (e.crt ?? "vazio") + "; deveria ser 1, Simples Nacional", Number(e.crt) === 1],
+      ["Endereço", falta.length ? "Falta: " + falta.join(", ") : `${e.logradouro}, ${e.numero} · ${e.bairro} · ${e.municipio || ""}-${e.uf}`, !falta.length],
+      ["CSC de teste", e.csc_homologacao ? "Cadastrado" : "Não encontrado no painel (só faz falta na NFC-e)", e.csc_homologacao]);
+  }
+  const sz = x => x.erro ? [x.erro, false] : [[x.codigo, x.texto].filter(Boolean).join(" · ") || "sem resposta", Number(x.codigo) === 107];
+  L.push(["SEFAZ · NF-e", ...sz(d.sefaz_nfe || {})], ["SEFAZ · NFC-e", ...sz(d.sefaz_nfce || {})]);
+  if (Array.isArray(d.servicos)) d.servicos.filter(s => /NF-?C?-?e\b/i.test(s.nome) && !/NFS/i.test(s.nome)).forEach(s => L.push(["Serviço " + s.nome, s.ativo ? "Ativo" : "Desativado no painel", null]));
+  return nfLinhas(L);
+}
+function mascDocNf(c){ return String(c || "").replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5"); }
+function nfTeste(d, modelo){
+  const nome = modelo === 55 ? "NF-e" : "NFC-e", ok = d.status === "autorizada", L = [[nome + " de teste", ok ? "Autorizada pela SEFAZ (sem valor fiscal)" : d.status === "processando" ? "Sem resposta. Não envie de novo antes de conferir." : "Não foi autorizada", ok], ["Mensagem", d.mensagem || "", null]];
+  if (d.numero) L.push(["Série e número", `${d.serie ?? "—"} / ${d.numero}`, null]);
+  if (d.chave) L.push(["Chave", d.chave, null]);
+  (d.avisos || []).forEach(a => L.push(["Aviso", a, null]));
+  S.nfPdf = d.pdf || null;
+  return nfLinhas(L) + (d.pdf ? `<button class="btn" style="margin-top:8px" onclick="nfAbrirPdf()">Abrir o PDF da nota</button>` : "");
+}
+function nfAbrirPdf(){
+  if (!S.nfPdf) return toast("Envie a nota de teste de novo para ver o PDF.");
+  const b = atob(S.nfPdf), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([u], { type: "application/pdf" })); window.open(url, "_blank"); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function ptTxt(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase(); }
 function desenharTipos(){
