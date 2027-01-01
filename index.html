@@ -261,7 +261,7 @@ tr.pf-aberto td{background:#F7F9FB}
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
     <main class="conteudo">
-      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="irCaixa()">Caixa…</span><span class="tag c" id="tagAmb">Notas em ambiente de teste</span></span></div>
+      <div class="cab"><h1 id="titulo"></h1><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag w" id="tagCaixa" style="cursor:pointer" onclick="irCaixa()">Caixa…</span><span class="tag w oculto" id="tagNotas" style="cursor:pointer" role="button" tabindex="0" onclick="abrirPendencias()" onkeydown="if(event.key==='Enter')abrirPendencias()"></span><span class="tag c" id="tagAmb">Notas em ambiente de teste</span></span></div>
       <div id="aviso" class="msg oculto"><span id="avisoTxt"></span><button class="btn s" onclick="fecharAviso()">Fechar</button></div>
       <div id="tela"></div>
     </main>
@@ -442,12 +442,12 @@ function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(x || 1))), n 
 
 /* ============================== NOTA FISCAL (Brasil NFe) ==============================
    Tudo passa pela Edge Function nota-fiscal, travada em homologação no servidor. */
-const NF_ST = { autorizada: ["Nota autorizada", "o"], processando: ["Sem resposta ainda", "w"], rejeitada: ["Nota recusada", "d"], erro: ["Nota não emitida", "d"], denegada: ["Nota denegada", "d"], cancelada: ["Nota cancelada", "c"], pendente: ["Nota não enviada", "d"] };
+const NF_ST = { autorizada: ["Nota autorizada", "o"], processando: ["Sem resposta ainda", "w"], contingencia: ["Em contingência", "w"], rejeitada: ["Nota recusada", "d"], erro: ["Nota não emitida", "d"], denegada: ["Nota denegada", "d"], cancelada: ["Nota cancelada", "c"], pendente: ["Nota não enviada", "d"] };
 const nomeDoc = d => ({ nfce: "NFC-e", nfe: "NF-e", sem_nota: "Sem nota" })[d] || "";
 const nomeModelo = m => Number(m) === 55 ? "NF-e" : "NFC-e";
 const tagNota = st => NF_ST[st] ? `<span class="tag ${NF_ST[st][1]}">${NF_ST[st][0]}</span>` : "";
 // a nota que vale: a viva; senão a mais recente
-const notaDaVenda = L => (L || []).find(n => n.status === "autorizada" || n.status === "processando") || [...(L || [])].sort((a, b) => a.criado_em < b.criado_em ? 1 : -1)[0] || null;
+const notaDaVenda = L => (L || []).find(n => NF_VIVA.includes(n.status)) || [...(L || [])].sort((a, b) => a.criado_em < b.criado_em ? 1 : -1)[0] || null;
 async function nfServidor(corpo){
   const { data, error } = await sb.functions.invoke("nota-fiscal", { body: corpo });
   if (error) { let m = ""; try { m = (await error.context.json()).erro; } catch(e){} throw new Error(m || "Não consegui falar com o servidor. Confira a internet e tente de novo."); }
@@ -480,20 +480,22 @@ async function consultarNota(id, titulo){
   try { mostrarNota(await nfServidor({ acao: "consultar", id })); } catch(e) { mostrarNota({ status: "falha", mensagem: e.message }); }
 }
 function mostrarNota(n){
-  const v = { ...(S.nfVenda || {}) }; if (n.venda_id) v.id = n.venda_id; const ok = n.status === "autorizada", a = n.arquivo; S.nfArq = a || null;
-  const quadro = ok ? "border-color:#A9D5B8;background:#DFF1E5" : n.status === "processando" ? "border-color:#E8D9A0;background:#FBF4DC" : "border-color:#E8B4B4;background:#FBEAEA";
-  const oque = ok ? `${nomeModelo(n.modelo)} nº ${esc(n.numero)} autorizada` : n.status === "processando" ? "A SEFAZ ainda não respondeu. Consulte antes de tentar outra vez."
+  const v = { ...(S.nfVenda || {}) }; if (n.venda_id) v.id = n.venda_id; const cont = n.status === "contingencia", ok = n.status === "autorizada" || cont, a = n.arquivo; S.nfArq = a || null;
+  const quadro = cont ? "border-color:#E8D9A0;background:#FBF4DC" : ok ? "border-color:#A9D5B8;background:#DFF1E5" : n.status === "processando" ? "border-color:#E8D9A0;background:#FBF4DC" : "border-color:#E8B4B4;background:#FBEAEA";
+  const oque = cont ? `${nomeModelo(n.modelo)} nº ${esc(n.numero)} emitida em contingência` : ok ? `${nomeModelo(n.modelo)} nº ${esc(n.numero)} autorizada` : n.status === "processando" ? "A SEFAZ ainda não respondeu. Consulte antes de tentar outra vez."
     : n.status === "pendente" ? "A nota não foi enviada porque falta corrigir:" : n.status === "rejeitada" ? "A SEFAZ recusou a nota:" : n.status === "cancelada" ? "Esta nota está cancelada." : "A nota não foi emitida:";
   modalNota(`<div style="font-size:18px;font-weight:700">${esc(v.titulo || "Nota fiscal")}</div>
     <div class="msg" role="status" style="${quadro}"><b>${oque}</b>
-      ${n.problemas ? `<ul style="margin:4px 0 0 18px">${n.problemas.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ok || !n.mensagem ? "" : `<div>${esc(n.mensagem)}</div>`}</div>
-    ${ok ? `<div class="muted" style="overflow-wrap:anywhere">Ambiente de teste, sem valor fiscal · chave ${esc(n.chave)}</div>` : n.status === "cancelada" ? "" : `<div class="muted">A venda continua salva. ${n.status === "processando" ? "Se fechar, consulte depois em Painel › Vendas." : "Depois de corrigir, abra Painel › Vendas e clique em Emitir."}</div>`}
+      ${n.problemas ? `<ul style="margin:4px 0 0 18px">${n.problemas.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : cont ? "<div>A SEFAZ está fora do ar. Pode imprimir e entregar: a nota vale e será enviada sozinha quando a SEFAZ voltar.</div>" : ok || !n.mensagem ? "" : `<div>${esc(n.mensagem)}</div>`}</div>
+    ${ok ? `<div class="muted" style="overflow-wrap:anywhere">Ambiente de teste, sem valor fiscal · chave ${esc(n.chave)}</div>` : n.status === "cancelada" ? "" : `<div class="muted">A venda continua salva. ${n.status === "processando" ? "Se fechar, consulte depois em Painel › Vendas." : ["falha","erro"].includes(n.status) ? "O que você quer fazer? Se deixar para depois, a venda aparece no aviso de pendências no topo." : "Depois de corrigir, abra Painel › Vendas e clique em Emitir."}</div>`}
     ${a ? `<div id="nfQuadro"></div>` : ok ? `<div class="muted">O arquivo da nota não veio agora. Use "Imprimir nota" em Painel › Vendas.</div>` : ""}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${a ? `<button class="btn p" data-foco onclick="imprimirNota()">🖨 Imprimir nota</button>` : ""}
       ${n.status === "processando" && n.id ? `<button class="btn p" onclick="consultarNota('${n.id}',${esc(JSON.stringify(v.titulo || ""))})">Consultar situação</button>` : ""}
       ${!ok && v.id && ["falha","erro","rejeitada","pendente"].includes(n.status) ? `<button class="btn" onclick="emitirNota('${v.id}',${esc(JSON.stringify(v.titulo || ""))})">Tentar de novo</button>` : ""}
-      <button class="btn" ${a ? "" : "data-foco"} onclick="fecharNota()">Fechar</button></div>`);
+      <button class="btn" ${a ? "" : "data-foco"} onclick="fecharNota()">${!ok && v.id && n.status !== "cancelada" ? "Emitir depois" : "Fechar"}</button>
+      ${!ok && v.id && gerente() && ["falha","erro","rejeitada","pendente"].includes(n.status) ? `<button class="btn" style="color:#8E2323" onclick="cancelarVendaDaNota('${v.id}')">Cancelar a venda</button>` : ""}</div>`);
+  setTimeout(vigiarNotas, 1500);
   if (a) mostrarArquivoNota(a);
 }
 const nfBytes = b64 => { const b = atob(b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
@@ -543,6 +545,10 @@ async function confirmarCancelarNota(id){
   } catch(e) { bt.disabled = false; bt.textContent = "Cancelar a nota"; erro(e.message); }
 }
 const erroCancVenda = e => { const m = e.message || ""; return m.includes("SO_GERENTE") ? "só o gerente pode cancelar." : m.includes("MOTIVO_CURTO") ? "escreva o motivo." : m.includes("CAIXA_JA_FECHADO") ? "o caixa dela já foi fechado." : m.includes("TEM_NOTA") ? "cancele a nota primeiro." : m.includes("VENDA_NAO_FINALIZADA") ? "ela já está cancelada." : m; };
+async function cancelarVendaDaNota(id){
+  const { data, error } = await sb.from("vendas").select("id,numero,total").eq("id", id).single(); if (error) return toast("Sem conexão para cancelar agora. Tente de novo.");
+  S.vendaVista = data; pedirCancelarVenda(); nfAoFechar = () => { if (S.tela === "venda") abrirModalCliente(); else atualizarVendaVista(); };
+}
 function pedirCancelarVenda(){
   const v = S.vendaVista; if (!v) return; nfAoFechar = null;
   modalNota(`<div style="font-size:18px;font-weight:700">Cancelar a venda nº ${v.numero}</div>
@@ -557,20 +563,21 @@ async function confirmarCancelarVenda(id){
   bt.disabled = true;
   const { error } = await sb.rpc("cancelar_venda", { p_venda: id, p_motivo: mot });
   if (error) { bt.disabled = false; return erro("Não foi possível cancelar: " + erroCancVenda(error)); }
-  fecharNota(); toast("Venda cancelada."); painelVendas();
+  fecharNota(); toast("Venda cancelada."); if ($("#vLista")) painelVendas(); vigiarNotas();
 }
 /* quadro da nota dentro do detalhe da venda */
 function quadroNotaVenda(v){
-  const n = notaDaVenda(v.notas_fiscais), fin = v.status === "finalizada", tit = esc(JSON.stringify(`Venda nº ${v.numero}`)), viva = n && ["autorizada","processando"].includes(n.status), b = [];
+  const n = notaDaVenda(v.notas_fiscais), fin = v.status === "finalizada", tit = esc(JSON.stringify(`Venda nº ${v.numero}`)), viva = n && NF_VIVA.includes(n.status), b = [];
   let h = "";
   if (v.status === "cancelada") h += `<div class="msg" style="border-color:#E8B4B4;background:#FBEAEA"><div><b>Venda cancelada</b> em ${dataHora(v.cancelada_em)}${v.motivo_cancelamento ? " · " + esc(v.motivo_cancelamento) : ""}</div></div>`;
   if (v.documento !== "sem_nota") {
     h += `<div style="border-top:1px solid var(--borda);padding-top:10px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${nomeDoc(v.documento)}</b>${n ? tagNota(n.status) : `<span class="tag w">Sem nota emitida</span>`}<span class="tag c">Teste</span></div>`;
     if (n && n.numero) h += `<div class="muted">Série ${esc(n.serie)} · nº ${esc(n.numero)} · ${dataHora(n.criado_em)}</div>`;
-    if (n && !["autorizada","cancelada"].includes(n.status) && n.mensagem_sefaz) h += `<div style="font-size:13px">${esc(n.mensagem_sefaz)}</div>`;
+    if (n && n.status === "contingencia") h += `<div style="font-size:13px">Vale para o cliente. O sistema acompanha o envio para a SEFAZ sozinho.</div>`;
+    if (n && !["autorizada","cancelada","contingencia"].includes(n.status) && n.mensagem_sefaz) h += `<div style="font-size:13px">${esc(n.mensagem_sefaz)}</div>`;
     if (n && n.status === "cancelada" && n.motivo_cancelamento) h += `<div class="muted">Motivo: ${esc(n.motivo_cancelamento)}</div>`;
     h += `</div>`;
-    if (n && n.status === "autorizada") b.push(`<button class="btn s p" onclick="consultarNota('${n.id}',${tit})">🖨 Imprimir nota</button>`);
+    if (n && ["autorizada","contingencia"].includes(n.status)) b.push(`<button class="btn s p" onclick="consultarNota('${n.id}',${tit})">🖨 Imprimir nota</button>`);
     if (n && n.status === "processando") b.push(`<button class="btn s p" onclick="consultarNota('${n.id}',${tit})">Consultar situação</button>`);
     if (fin && !viva) b.push(`<button class="btn s p" onclick="emitirNota('${v.id}',${tit},atualizarVendaVista)">Emitir ${nomeDoc(v.documento)}</button>`);
     if (gerente() && n && n.status === "autorizada") b.push(`<button class="btn s" style="color:#8E2323" onclick="pedirCancelarNota()">Cancelar nota</button>`);
@@ -640,6 +647,41 @@ function imprimirCupom(){
   const w = window.open("", "_blank", "width=420,height=640"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
   w.document.write(html); w.document.close();
 }
+/* ---------- notas pendentes e queda de internet ---------- */
+const NF_VIVA = ["autorizada", "processando", "contingencia"];
+/* A cada 2 minutos (e quando a internet volta): pergunta pelas notas ainda sem resposta ou em contingência e mostra o que falta resolver. */
+let vigiando = false;
+async function vigiarNotas(){
+  if (vigiando || !S.perfil || !S.config || navigator.onLine === false) return; vigiando = true;
+  try {
+    const lerPend = () => sb.from("notas_fiscais").select("id,venda_id,status").eq("ambiente", nfAmb()).in("status", ["processando", "contingencia"]).order("criado_em").limit(50);
+    let { data: pend, error } = await lerPend(); if (error) return;
+    if (pend.length && !document.querySelector("#modalNota .modal")) { let mudou = false;
+      for (const n of pend.slice(0, 5)) { try { const r = await nfServidor({ acao: "consultar", id: n.id }); if (r.status !== n.status) mudou = true; } catch(e) { break; } }
+      if (mudou) { pend = (await lerPend()).data || pend; if ($("#vDet") && !document.querySelector("#modalNota .modal")) painelVendas(); } }
+    const desde = new Date(Date.now() - 7 * 864e5).toISOString();
+    const { data: vs } = await sb.from("vendas").select("id,notas_fiscais(status,ambiente,contingencia)").eq("status", "finalizada").neq("documento", "sem_nota").gte("finalizada_em", desde).limit(1000);
+    const doAmb = v => v.notas_fiscais.filter(n => n.ambiente === nfAmb()), sem = (vs || []).filter(v => !doAmb(v).some(n => NF_VIVA.includes(n.status)));
+    S.nfPend = { espera: pend.length, sem: sem.length, recusada: sem.filter(v => doAmb(v).some(n => n.contingencia && n.status === "rejeitada")).length };
+    desenharPendencias();
+  } finally { vigiando = false; }
+}
+function desenharPendencias(){
+  const p = S.nfPend, t = $("#tagNotas"); if (!t) return;
+  const L = p ? [p.recusada && `${p.recusada} nota(s) de contingência recusada(s)`, p.espera && `${p.espera} nota(s) aguardando a SEFAZ`, p.sem - p.recusada > 0 && `${p.sem - p.recusada} venda(s) sem nota`].filter(Boolean) : [];
+  t.className = "tag " + (p && p.recusada ? "d" : "w") + (L.length ? "" : " oculto"); t.textContent = "⚠ " + L.join(" · ");
+}
+function abrirPendencias(){ S.painelAba = gerente() ? "notas" : "vendas"; if (gerente()) { S.pNotas = { mes: mesAtual(), tipo: "", sit: "", q: "" }; S.abrirSemNota = true; } ir("painel"); }
+function internetMudou(){
+  let b = $("#semNet"); const fora = navigator.onLine === false;
+  if (!fora) { if (b) { b.remove(); toast("A internet voltou."); vigiarNotas(); } return; }
+  if (!b) { b = document.createElement("div"); b.id = "semNet"; b.setAttribute("role", "alert"); b.style.cssText = "position:sticky;top:0;z-index:40;background:#8E2323;color:#fff;padding:12px 16px;font-size:15px;line-height:1.4";
+    b.innerHTML = "<b>Sem internet.</b> Não feche esta tela: a venda está guardada. Ligue o roteador do celular, conecte o PC nele e continue."; document.body.prepend(b); }
+}
+addEventListener("online", internetMudou); addEventListener("offline", internetMudou);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) vigiarNotas(); });
+setInterval(() => { if (!document.hidden) vigiarNotas(); }, 120000); setTimeout(vigiarNotas, 6000);
+
 /* ---------- Notas fiscais do mês e XML para o contador ---------- */
 const NOTA_COLS = "id,venda_id,modelo,status,serie,numero,chave,protocolo,mensagem_sefaz,motivo_cancelamento,cancelada_em,criado_em,valor:enviado->ValorTotal,vendas(numero,cliente_nome,status)";
 const nfAmb = () => (S.config && S.config.ambiente_fiscal) || "homologacao";
@@ -667,22 +709,22 @@ async function painelNotas(){
     const [notas, vendas, ant] = await Promise.all([
       todasLinhas(() => sb.from("notas_fiscais").select(NOTA_COLS).eq("ambiente", nfAmb()).gte("criado_em", de).lt("criado_em", ate).order("criado_em", { ascending: false }).order("id")),
       todasLinhas(() => sb.from("vendas").select("id,numero,cliente_nome,total,finalizada_em,documento,notas_fiscais(status,ambiente)").eq("status", "finalizada").neq("documento", "sem_nota").gte("finalizada_em", de).lt("finalizada_em", ate).order("finalizada_em", { ascending: false }).order("id")),
-      Promise.all([55, 65].map(m => sb.from("notas_fiscais").select("modelo,serie,numero").eq("ambiente", nfAmb()).eq("modelo", m).in("status", ["autorizada", "cancelada", "denegada"]).lt("criado_em", de).order("criado_em", { ascending: false }).limit(1)))]);
+      Promise.all([55, 65].map(m => sb.from("notas_fiscais").select("modelo,serie,numero").eq("ambiente", nfAmb()).eq("modelo", m).in("status", ["autorizada", "contingencia", "cancelada", "denegada"]).lt("criado_em", de).order("criado_em", { ascending: false }).limit(1)))]);
     if (!S.pNotas || S.pNotas.mes !== mes || !$("#nLista")) return;
-    N.dados = notas; N.semNota = vendas.filter(v => !v.notas_fiscais.some(n => n.status === "autorizada" && n.ambiente === nfAmb()));
+    N.dados = notas; N.semNota = vendas.filter(v => !v.notas_fiscais.some(n => NF_VIVA.includes(n.status) && n.ambiente === nfAmb()));
     N.pulos = numerosPulados(notas, ant.flatMap(r => r.data || []));
     const aut = notas.filter(n => n.status === "autorizada"), canc = notas.filter(n => n.status === "cancelada"), soma = L => L.reduce((s, n) => s + Number(n.valor || 0), 0);
     $("#nKpi").innerHTML = [["Notas autorizadas", brl(soma(aut)), `${aut.length} nota(s)`], ["Notas canceladas", canc.length, brl(soma(canc))], ["Vendas sem nota", N.semNota.length, N.semNota.length ? "precisam de nota" : "tudo certo"]]
       .map(([a, b, c]) => `<div class="card kpi"><div class="lbl">${a}</div><div class="v num">${b}</div><div class="muted">${c}</div></div>`).join("");
-    $("#nAvisos").innerHTML = (N.semNota.length ? `<details class="card"><summary style="cursor:pointer;font-weight:600">${N.semNota.length} venda(s) deste mês sem nota autorizada</summary>
-        <div class="scr" style="margin-top:8px;max-height:300px"><table>${N.semNota.map(v => `<tr><td class="num">Venda ${v.numero}</td><td>${dataHora(v.finalizada_em)}</td><td>${esc(v.cliente_nome || "")}</td><td class="num" style="text-align:right">${brl(v.total)}</td><td style="text-align:right"><button class="btn s" onclick="abrirVendaDaNota('${v.id}','${v.finalizada_em}')">Abrir</button></td></tr>`).join("")}</table></div></details>` : "")
+    $("#nAvisos").innerHTML = (N.semNota.length ? `<details class="card" ${S.abrirSemNota ? "open" : ""}><summary style="cursor:pointer;font-weight:600">${N.semNota.length} venda(s) deste mês sem nota autorizada</summary>
+        <div class="scr" style="margin-top:8px;max-height:300px"><table>${N.semNota.map(v => `<tr><td class="num">Venda ${v.numero}</td><td>${dataHora(v.finalizada_em)}</td><td>${esc(v.cliente_nome || "")}</td><td class="num" style="text-align:right">${brl(v.total)}</td><td style="text-align:right"><button class="btn s" onclick="abrirVendaDaNota('${v.id}','${v.finalizada_em}')">Abrir</button> <button class="btn s p" onclick="emitirNota('${v.id}','Venda nº ${Number(v.numero)}',()=>{if($('#nLista'))painelNotas()})">Emitir</button></td></tr>`).join("")}</table></div></details>` : "")
       + (N.pulos.length ? `<div class="msg"><div><b>Números pulados:</b> ${esc(N.pulos.join(" · "))}. Mostre ao contador: número pulado precisa ser inutilizado na SEFAZ.</div></div>` : "");
-    $("#nzBtn").disabled = !(aut.length + canc.length); desenharNotas();
+    S.abrirSemNota = false; $("#nzBtn").disabled = !(aut.length + canc.length); desenharNotas();
   } catch(e) { if ($("#nLista")) $("#nLista").innerHTML = `<div class="muted">Não consegui carregar: ${esc(e.message)}</div>`; }
 }
 // compara com o último número do mês anterior (mesma série) para achar buracos na sequência
 function numerosPulados(notas, antes){
-  const g = {}; [...antes, ...notas.filter(n => ["autorizada","cancelada","denegada","processando"].includes(n.status))].forEach(n => { if (n.numero) (g[n.modelo + "|" + n.serie] = g[n.modelo + "|" + n.serie] || new Set()).add(Number(n.numero)); });
+  const g = {}; [...antes, ...notas.filter(n => ["autorizada","contingencia","cancelada","denegada","processando"].includes(n.status))].forEach(n => { if (n.numero) (g[n.modelo + "|" + n.serie] = g[n.modelo + "|" + n.serie] || new Set()).add(Number(n.numero)); });
   return Object.entries(g).flatMap(([k, s]) => { const [m, serie] = k.split("|"), a = [...s].sort((x, y) => x - y), f = [];
     for (let i = 1; i < a.length; i++) if (a[i] - a[i - 1] > 1) f.push(a[i] - a[i - 1] === 2 ? `${a[i] - 1}` : `${a[i - 1] + 1} a ${a[i] - 1}`);
     return f.length ? [`${nomeModelo(m)} série ${serie}: ${f.slice(0, 20).join(", ")}${f.length > 20 ? "…" : ""}`] : []; });
@@ -697,7 +739,7 @@ function desenharNotas(){
       <td>${n.vendas ? `Venda ${n.vendas.numero}<div class="muted" style="font-size:12px">${esc(n.vendas.cliente_nome || "")}</div>` : `<span class="muted">Teste avulso</span>`}</td>
       <td>${tagNota(n.status)}${!["autorizada","cancelada"].includes(n.status) ? `<div style="font-size:12px;max-width:280px">${esc(n.mensagem_sefaz || "")}</div>` : n.motivo_cancelamento ? `<div class="muted" style="font-size:12px">${esc(n.motivo_cancelamento)}</div>` : ""}</td>
       <td class="num" style="text-align:right;font-weight:600${n.status === "autorizada" ? "" : ";color:#6B7785"}">${brl(n.valor)}</td>
-      <td style="text-align:right;white-space:nowrap">${["autorizada","cancelada"].includes(n.status) ? `<button class="btn s" onclick="baixarXmlNota('${n.id}',this)">⬇ XML</button> ` : ""}${n.status === "autorizada" ? `<button class="btn s" onclick="consultarNota('${n.id}','${nomeModelo(n.modelo)} nº ${Number(n.numero)}')">🖨 Imprimir</button> ` : ""}${n.venda_id && n.vendas ? `<button class="btn s" onclick="abrirVendaDaNota('${n.venda_id}','${n.criado_em}')">Ver venda</button>` : ""}</td></tr>`).join("")}</table></div>
+      <td style="text-align:right;white-space:nowrap">${["autorizada","cancelada"].includes(n.status) ? `<button class="btn s" onclick="baixarXmlNota('${n.id}',this)">⬇ XML</button> ` : ""}${["autorizada","contingencia"].includes(n.status) ? `<button class="btn s" onclick="consultarNota('${n.id}','${nomeModelo(n.modelo)} nº ${Number(n.numero)}')">🖨 Imprimir</button> ` : ""}${n.venda_id && n.vendas ? `<button class="btn s" onclick="abrirVendaDaNota('${n.venda_id}','${n.criado_em}')">Ver venda</button>` : ""}</td></tr>`).join("")}</table></div>
     ${L.length > 300 ? `<div class="muted">Mostrando 300 de ${L.length}. Use a busca ou os filtros.</div>` : ""}` : `<div class="muted">Nenhuma nota ${N.q || N.tipo || N.sit ? "com esse filtro" : "neste mês"}.</div>`;
 }
 async function abrirVendaDaNota(id, quando){
@@ -738,6 +780,7 @@ async function baixarXmlMes(){
       if (x.xml) z.file(pasta + n.chave + "-nota.xml", nfBytes(x.xml)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML da nota`);
       if (n.status === "cancelada") { if (x.canc) z.file(pasta + n.chave + "-cancelamento.xml", nfBytes(x.canc)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML do cancelamento`); }
     }
+    const naFila = (N.dados || []).filter(n => ["contingencia","processando"].includes(n.status)); if (naFila.length) falta.push(`${naFila.length} nota(s) ainda aguardando a SEFAZ`);
     const teste = nfAmb() === "homologacao", aut = lista.filter(n => n.status === "autorizada"), soma = aut.reduce((s, n) => s + Math.round(Number(n.valor || 0) * 100), 0) / 100;
     // texto que começa com = + - @ viraria fórmula no Excel
     const cel = v => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -1517,12 +1560,17 @@ async function finalizarVenda(){
   const fator = V.descModo === "geral" ? (V.desc || 0) / 100 : 0;
   const itens = V.itens.map(l => ({ marca_id: l.marca_id, qtd: l.qtd, preco: l.preco, desconto: V.descModo === "item" ? Math.round(l.preco * l.qtd * (l.desc || 0)) / 100 : 0 }));
   const descGeral = Math.round(t.bruto * fator * 100) / 100;
+  if (navigator.onLine === false) return aviso("Sem internet. A venda está guardada na tela: conecte pelo celular e clique em Finalizar de novo.");
   finalizando = true;
-  const { data, error } = await sb.rpc("finalizar_venda", { p: { cliente_id: V.clienteId, cliente_nome: V.clienteNome, cpf_nota: V.doc === "NFC-e" && !V.clienteId ? docLimpo(V.cpf || "") : "", revenda: V.doc === "NF-e" && cliForaComIe(V) && !!V.revenda,
+  // mesma chave em toda tentativa: se a resposta se perder, clicar de novo não cria outra venda
+  const repetida = !!V.chave; if (!V.chave) { V.chave = crypto.randomUUID(); salvarVenda(); }
+  const { data, error } = await sb.rpc("finalizar_venda", { p: { chave: V.chave, cliente_id: V.clienteId, cliente_nome: V.clienteNome, cpf_nota: V.doc === "NFC-e" && !V.clienteId ? docLimpo(V.cpf || "") : "", revenda: V.doc === "NF-e" && cliForaComIe(V) && !!V.revenda,
     documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], orcamento_id: V.orcamentoId || null, desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
   finalizando = false;
   if (error) {
     const m = error.message || "";
+    if (/fetch|network|load failed|timeout/i.test(m)) return aviso("A conexão caiu na hora de salvar. Quando a internet voltar, clique em Finalizar de novo: a venda não vai duplicar.");
+    delete V.chave; salvarVenda(); // recusada pelo banco: nada foi gravado
     if (m.includes("CAIXA_FECHADO")) { S.caixa = null; renderLateral(); return aviso("O caixa foi fechado. Abra o caixa para vender."); }
     if (m.includes("CNPJ_USA_NFE")) return aviso("Cliente com CNPJ: em Goiás a nota é a NF-e.");
     if (m.includes("CPF_OBRIGATORIO")) return aviso("Venda de R$ 10.000,00 ou mais: informe o CPF do cliente.");
@@ -1531,6 +1579,8 @@ async function finalizarVenda(){
     return toast("Não foi possível finalizar: " + m);
   }
   const n = data && data[0] ? data[0].numero : "", vid = data && data[0] && data[0].venda_id, comNota = V.doc !== "Pedido sem nota";
+  if (repetida && vid) { const { data: ja } = await sb.from("vendas").select("total").eq("id", vid).maybeSingle();
+    if (ja && Math.abs(Number(ja.total) - t.total) > 0.004) { delete V.chave; salvarVenda(); return aviso(`Atenção: a venda nº ${n} já tinha sido salva com ${brl(ja.total)}, antes da sua mudança. Confira em Painel › Vendas. Se ela estiver errada, cancele e finalize esta de novo.`); } }
   const troco = Math.max(0, Math.round((pago - t.total) * 100) / 100);
   S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral();
   const txtVenda = `Venda nº ${n} finalizada · ${brl(t.total)}${troco ? ` · troco ${brl(troco)}` : ""}`;
@@ -2510,8 +2560,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 38;
+const VERSAO = 39;
 const VERSOES = [
+  [39, "01/01/2027", "Quedas: se a SEFAZ cair, a nota em contingência é reconhecida, pode ser impressa e o sistema acompanha o envio. Se a nota não sair, a tela pergunta: tentar de novo, emitir depois ou cancelar a venda. Aviso no topo com as pendências, aviso de falta de internet, e clicar em Finalizar duas vezes por queda de conexão não duplica a venda."],
   [38, "01/01/2027", "Nova aba Painel › Notas fiscais: notas do mês com filtros e busca, vendas que ficaram sem nota, números pulados e um arquivo .zip com todos os XML do mês (notas e cancelamentos) e um resumo para o contador."],
   [37, "01/01/2027", "Ao finalizar a venda, a nota (NFC-e ou NF-e) é emitida na hora e abre para imprimir, ainda em ambiente de teste. Em Painel › Vendas: emitir a nota que faltou, imprimir de novo, consultar, cancelar a nota e cancelar a venda."],
   [36, "01/01/2027", "Teste da Brasil NFe: as notas de teste não dependem mais da consulta dos dados da empresa, e a tela mostra o CNPJ que saiu na nota."],

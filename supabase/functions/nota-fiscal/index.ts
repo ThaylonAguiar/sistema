@@ -16,6 +16,7 @@ const chaveServidor = () => {
 const so = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const txt = (v: unknown) => (v == null || String(v).trim() === "" ? null : String(v).trim());
 const cent = (v: unknown) => Math.round(Number(v || 0) * 100 + 1e-6);
+const VIVAS = ["processando", "autorizada", "contingencia"];
 const agora = () => new Date().toISOString();
 
 class ErroApi extends Error { constructor(m: string, public semResposta = false) { super(m); } }
@@ -99,9 +100,12 @@ async function transmitir(db: any, modelo: number, ref: string, nota: Obj, venda
   try { j = await brasilnfe("EnviarNotaFiscal", nota); }
   // sem resposta = pode ter sido autorizada: fica "processando" e só a consulta resolve
   catch (e) { return resumo(await gravar(db, reg.id, { status: (e as ErroApi).semResposta ? "processando" : "erro", mensagem_sefaz: (e as Error).message })); }
-  const n = j.ReturnNF || {}, ok = n.Ok === true, { Base64File, ...resto } = j;
+  const n = j.ReturnNF || {}, ok = n.Ok === true, { Base64File, ...resto } = j as Obj;
   const msg = [n.CodStatusRespostaSefaz || null, txt(n.DsStatusRespostaSefaz), mensagem(j)].filter(Boolean).join(" · ") || "Sem mensagem";
-  return resumo(await gravar(db, reg.id, { status: ok ? "autorizada" : n.CodStatusRespostaSefaz ? "rejeitada" : "erro", serie: n.Serie ?? null, numero: n.Numero ?? null, chave: so(n.ChaveNF).length === 44 ? so(n.ChaveNF) : null,
+  // autorizada sem protocolo = emitida em contingência (SEFAZ fora): vale, e a Brasil NFe transmite depois
+  const conting = ok && !txt(n.NumeroProtocolo), fora = [108, 109].includes(Number(n.CodStatusRespostaSefaz));
+  if (conting) resto.Base64File = Base64File; // guarda para reimprimir enquanto não transmite
+  return resumo(await gravar(db, reg.id, { status: conting ? "contingencia" : ok ? "autorizada" : n.CodStatusRespostaSefaz && !fora ? "rejeitada" : "erro", contingencia: conting, serie: n.Serie ?? null, numero: n.Numero ?? null, chave: so(n.ChaveNF).length === 44 ? so(n.ChaveNF) : null,
     protocolo: txt(n.NumeroProtocolo), mensagem_sefaz: msg, resposta: resto }), ok ? arquivo(Base64File) : null);
 }
 
@@ -110,23 +114,24 @@ async function consultar(db: any, n: Obj) {
   const j = await brasilnfe("ConsultarNotaFiscal", { IdentificadorInterno: n.ref_emissor, TipoAmbiente: AMBIENTE, ModeloDocumento: n.modelo, RetornarArquivos: true }, 60000);
   const x = j.Nota;
   if (j.Encontrada === false && !mensagem(j)) {
-    if (n.status !== "processando") return resumo(n);
+    if (n.status !== "processando") return resumo(n, n.status === "contingencia" ? arquivo(n.resposta?.Base64File) : null);
     if (Date.now() - Date.parse(n.criado_em) < 180000) return resumo({ ...n, mensagem_sefaz: "Ainda sem resposta. Consulte de novo em alguns minutos." });
     return resumo(await gravar(db, n.id, { status: "erro", mensagem_sefaz: "A nota não chegou à Brasil NFe. Pode emitir de novo." }));
   }
   if (!x?.Status) return resumo({ ...n, mensagem_sefaz: mensagem(j) || "A consulta não trouxe a situação da nota." });
-  const st = ({ 1: "autorizada", 2: "cancelada", 3: "rejeitada", 4: "denegada", 5: "processando" } as Obj)[x.Status] || n.status;
+  let st = ({ 1: "autorizada", 2: "cancelada", 3: "rejeitada", 4: "denegada", 5: "processando" } as Obj)[x.Status] || n.status;
+  if (n.status === "contingencia" && (st === "processando" || (st === "autorizada" && !txt(x.NumeroProtocolo)))) st = "contingencia"; // ainda não transmitida
   const up: Obj = { status: st, mensagem_sefaz: [x.CodStatusResposta || null, txt(x.DsStatusResposta) || txt(x.DsStatus)].filter(Boolean).join(" · ") };
   if (x.Serie) up.serie = Number(x.Serie); if (x.Numero) up.numero = x.Numero; if (txt(x.NumeroProtocolo) && !n.protocolo) up.protocolo = txt(x.NumeroProtocolo);
   if (so(x.Chave).length === 44) up.chave = so(x.Chave);
-  if (txt(x.Base64Xml) && !n.resposta?.Base64Xml) up.resposta = { ...(n.resposta || {}), Base64Xml: x.Base64Xml };
+  if (txt(x.Base64Xml) && (!n.resposta?.Base64Xml || (n.status === "contingencia" && st === "autorizada"))) up.resposta = { ...(n.resposta || {}), Base64Xml: x.Base64Xml };
   if (st === "cancelada" && !n.cancelada_em) up.cancelada_em = agora();
-  return resumo(await gravar(db, n.id, up), arquivo(x.Base64File));
+  return resumo(await gravar(db, n.id, up), arquivo(x.Base64File) || (st === "contingencia" ? arquivo(n.resposta?.Base64File) : null));
 }
 
 async function emitir(db: any, cfg: Obj, venda_id: string) {
-  const { data: vivas } = await db.from("notas_fiscais").select("*").eq("venda_id", venda_id).eq("ambiente", AMB).in("status", ["processando", "autorizada"]).limit(1);
-  if (vivas?.[0]) { const n = vivas[0]; try { return await consultar(db, n); } catch (e) { return resumo({ ...n, mensagem_sefaz: n.status === "autorizada" ? n.mensagem_sefaz : (e as Error).message }); } }
+  const { data: vivas } = await db.from("notas_fiscais").select("*").eq("venda_id", venda_id).eq("ambiente", AMB).in("status", VIVAS).limit(1);
+  if (vivas?.[0]) { const n = vivas[0]; try { return await consultar(db, n); } catch (e) { return resumo({ ...n, mensagem_sefaz: n.status === "processando" ? (e as Error).message : n.mensagem_sefaz }); } }
   const { data: d, error } = await db.rpc("preparar_nota", { p_venda: venda_id });
   if (error) throw new Error(error.message);
   if (d.problemas.length) return { venda_id, status: "pendente", problemas: d.problemas };
@@ -135,7 +140,7 @@ async function emitir(db: any, cfg: Obj, venda_id: string) {
 }
 
 async function cancelar(db: any, n: Obj, motivo: string) {
-  if (n.status !== "autorizada") throw new ErroApi("Só dá para cancelar nota autorizada.");
+  if (n.status !== "autorizada") throw new ErroApi(n.status === "contingencia" ? "Esta nota ainda não foi transmitida à SEFAZ. Espere a transmissão para cancelar." : "Só dá para cancelar nota autorizada.");
   let j: any;
   try { j = await brasilnfe("CancelarNotaFiscal", { ChaveNF: n.chave, NumeroProtocolo: n.protocolo, Justificativa: motivo, TipoAmbiente: AMBIENTE, TipoDocumento: 0, NumeroSequencial: 1 }); }
   catch (e) { if ((e as ErroApi).semResposta) throw new ErroApi("Sem resposta do cancelamento. Use Consultar situação antes de tentar de novo."); throw e; }
