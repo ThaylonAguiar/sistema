@@ -903,6 +903,7 @@ const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoqu
 async function carregarLista(ids){
   if (!ids.length) return [];
   const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
+  if (r.error) throw r.error; // sem isto, a queda de internet parecia "nenhum item"
   const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
   const lista = ids.map(id => por[id]).filter(Boolean);
   lista.forEach(it => { it.item_marcas.sort(ordMarca); itensCache[it.id] = it; });
@@ -910,6 +911,9 @@ async function carregarLista(ids){
   const peso = it => it.ativo ? 0 : it.desativado_em_estoque ? 1 : 2;
   return lista.map((it, i) => [it, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(x => x[0]);
 }
+const semRede = e => navigator.onLine === false || /fetch|network|load failed/i.test(e && e.message || "");
+const txtErroBusca = e => semRede(e) ? "Sem internet: a busca precisa de conexão. Conecte o PC (pode ser pelo celular) e busque de novo." : "Erro na busca: " + (e && e.message || e);
+function erroBusca(e, seq){ if (seq !== buscaSeq) return; const c = $("#contaItens"); if (c) { $("#resultados").innerHTML = ""; c.textContent = txtErroBusca(e); } else toast(txtErroBusca(e)); }
 function novaBusca(tipo, q){ S.busca = { tipo, q, lista: [], abertos: {}, fechados: {}, modo: S.busca.modo }; }
 async function buscarCodigo(q){
   q = q.trim();
@@ -919,8 +923,8 @@ async function buscarCodigo(q){
   $("#contaItens").textContent = "Buscando…";
   const { data, error } = await sb.rpc("buscar_codigo", { p_q: q, p_limite: 40 });
   if (seq !== buscaSeq) return;
-  if (error) { $("#contaItens").textContent = "Erro na busca: " + error.message; return; }
-  const lista = await carregarLista(data.map(r => r.item_id));
+  if (error) return erroBusca(error, seq);
+  let lista; try { lista = await carregarLista(data.map(r => r.item_id)); } catch(e) { return erroBusca(e, seq); }
   if (seq !== buscaSeq) return;
   S.busca.lista = lista; renderResultados();
 }
@@ -985,7 +989,7 @@ async function buscarTitulo(q){
   const cod = $("#busca"), ean = $("#buscaEan"); if (cod) cod.value = ""; if (ean) ean.value = "";
   $("#contaItens").textContent = "Buscando…";
   let todos;
-  try { todos = await carregarTitulos(); } catch(e) { if (seq === buscaSeq) $("#contaItens").textContent = "Erro na busca: " + (e.message || e); return; }
+  try { todos = await carregarTitulos(); } catch(e) { return erroBusca(e, seq); }
   if (seq !== buscaSeq) return;
   // tipo escolhido na lista: todos os itens desse tipo; digitado: títulos que começam com o texto
   const casa = TIT.sel ? todos.filter(x => normT(tipoTitulo(x.t)) === TIT.sel) : todos.filter(x => x.k.startsWith(nq));
@@ -994,11 +998,11 @@ async function buscarTitulo(q){
   let ids = casa.slice(0, LIM).map(x => x.id), total = casa.length;
   // palavras no meio do título (ex.: "solução bateria"): completa com a busca por palavras
   if (!TIT.sel && ids.length < LIM && nq.replace(/\s/g, "").length >= 3) {
-    const { data } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: LIM });
-    if (seq !== buscaSeq) return;
+    const { data, error } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: LIM });
+    if (seq !== buscaSeq) return; if (error) return erroBusca(error, seq);
     const ja = new Set(ids); (data || []).forEach(r => { if (!ja.has(r.item_id) && ids.length < LIM) { ids.push(r.item_id); ja.add(r.item_id); total++; } });
   }
-  const lista = await carregarLista(ids);
+  let lista; try { lista = await carregarLista(ids); } catch(e) { return erroBusca(e, seq); }
   if (seq !== buscaSeq) return;
   if (lista.length > 6) lista.forEach(it => { S.busca.fechados[it.id] = true; });
   S.busca.lista = lista; S.busca.total = total; renderResultados();
@@ -1007,11 +1011,11 @@ async function buscarEan(ean, adicionar){
   const seq = ++buscaSeq;
   const { data, error } = await sb.rpc("marcas_do_ean", { p_ean: ean });
   if (seq !== buscaSeq) return;
-  if (error) return toast("Erro na busca: " + error.message);
+  if (error) return aviso(txtErroBusca(error));
   const ms = (data || []).filter(m => m.vende);
   if (!ms.length) { toast(`Nenhuma marca com o EAN ${ean} cadastrado.`); aviso(`EAN ${ean} não está cadastrado em nenhuma marca. Cadastre o EAN na aba "Marcas e códigos" do item.`); return; }
   novaBusca("ean", ean);
-  S.busca.lista = await carregarLista([...new Set(ms.map(m => m.item_id))]);
+  try { S.busca.lista = await carregarLista([...new Set(ms.map(m => m.item_id))]); } catch(e) { return aviso(txtErroBusca(e)); }
   const eanEl = $("#buscaEan"); if (eanEl) eanEl.value = ean;
   const cod = $("#busca"); if (cod) cod.value = ""; const tt = $("#buscaTit"); if (tt) tt.value = "";
   renderResultados();
@@ -2560,8 +2564,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 39;
+const VERSAO = 40;
 const VERSOES = [
+  [40, "01/01/2027", "Busca sem internet: a tela explica que falta conexão, em vez de mostrar um erro técnico ou dizer que não achou a peça."],
   [39, "01/01/2027", "Quedas: se a SEFAZ cair, a nota em contingência é reconhecida, pode ser impressa e o sistema acompanha o envio. Se a nota não sair, a tela pergunta: tentar de novo, emitir depois ou cancelar a venda. Aviso no topo com as pendências, aviso de falta de internet, e clicar em Finalizar duas vezes por queda de conexão não duplica a venda."],
   [38, "01/01/2027", "Nova aba Painel › Notas fiscais: notas do mês com filtros e busca, vendas que ficaram sem nota, números pulados e um arquivo .zip com todos os XML do mês (notas e cancelamentos) e um resumo para o contador."],
   [37, "01/01/2027", "Ao finalizar a venda, a nota (NFC-e ou NF-e) é emitida na hora e abre para imprimir, ainda em ambiente de teste. Em Painel › Vendas: emitir a nota que faltou, imprimir de novo, consultar, cancelar a nota e cancelar a venda."],
