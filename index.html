@@ -331,7 +331,7 @@ async function aoLogar(session){
   S.email = session.user.email;
   const [p, c] = await Promise.all([
     sb.from("perfis").select("*").eq("usuario_id", session.user.id).maybeSingle(),
-    sb.from("config").select("*").single()
+    sb.from("config").select("*").single(), sb.rpc("cest_prefixos").then(r => { S.cestPref = Array.isArray(r.data) ? r.data : []; })
   ]);
   S.perfil = p.data; S.config = c.data || {}; aplicarPrefs();
   await carregarCaixa(); atualizarStatusCaixa();
@@ -601,7 +601,7 @@ function maiusculas(el){
 }
 let buscaSeq = 0;
 const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao";
-const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
+const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,sem_cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
 async function carregarLista(ids){
   if (!ids.length) return [];
   const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
@@ -804,16 +804,54 @@ function fecharEscolhaEan(){ $("#modalEan").innerHTML = ""; }
 
 /* ---------- fiscal: regras comuns ---------- */
 const CSOSN_ST = ["201","202","203","500"];
-// completo = NCM, CSOSN, CFOP e, se o CSOSN é de substituição tributária, o CEST
-const fiscalCompleto = it => !!(it && it.ncm && it.csosn && it.cfop_estadual && (!CSOSN_ST.includes(String(it.csosn).trim()) || it.cest));
+// O CEST vai na nota sempre que o NCM está no Convênio ICMS 142/2018, mesmo sem substituição tributária.
+const ncmTemCest = ncm => !!ncm && (S.cestPref || []).some(p => String(ncm).startsWith(p));
+const faltaCest = it => !it.cest && (CSOSN_ST.includes(String(it.csosn || "").trim()) || (!it.sem_cest && ncmTemCest(it.ncm)));
+// completo = NCM, CSOSN, CFOP e o CEST (quando o NCM tem)
+const fiscalCompleto = it => !!(it && it.ncm && it.csosn && it.cfop_estadual && !faltaCest(it));
+// CFOP sai da operação: a loja só vende no balcão, então é sempre venda dentro de GO
+const cfopDaOperacao = (csosn, fora) => { const c = S.config || {}, st = CSOSN_ST.includes(String(csosn || "").trim()); return !csosn ? null : (fora ? (st ? c.cfop_st_fora : c.cfop_sem_st_fora) : (st ? c.cfop_st_dentro : c.cfop_sem_st_dentro)) || null; };
+/* ---------- cliente da venda: regras da nota ---------- */
+const CLI_SEL = "id,nome,cpf_cnpj,inscricao_estadual,indicador_ie,logradouro,numero,bairro,municipio,codigo_municipio,uf,cep";
+const LIMITE_CPF = 10000;
+const cliEhCnpj = V => !!(V.clienteId && V.cli && String(V.cli.cpf_cnpj || "").length === 14);
+const cliForaComIe = V => !!(V.cli && V.clienteId && V.cli.uf && V.cli.uf !== (S.config.uf || "GO") && Number(V.cli.indicador_ie) === 1);
+function faltaNoCliente(c){
+  if (!c) return ["cadastro do cliente"];
+  return [["cpf_cnpj","CPF/CNPJ"],["cep","CEP"],["logradouro","rua"],["numero","número"],["bairro","bairro"],["municipio","cidade"],["uf","UF"],["codigo_municipio","código do município (preencha o CEP)"]].filter(([k]) => !String(c[k] || "").trim()).map(x => x[1]);
+}
+// problemas do cliente/documento que impedem finalizar
+function problemasCliente(V){
+  const L = [], total = totais().total;
+  if (V.doc === "NFC-e") {
+    if (cliEhCnpj(V)) L.push("Cliente com CNPJ: em Goiás a nota é a NF-e, não a NFC-e.");
+    const cpf = docLimpo(V.cpf || ""), errCpf = !V.clienteId && cpf ? (cpf.length === 11 ? erroDoc(cpf) : "CPF na nota: são 11 números.") : "";
+    if (errCpf) L.push(errCpf);
+    if (total >= LIMITE_CPF && !(V.clienteId ? V.cli && V.cli.cpf_cnpj : cpf)) L.push("Venda de R$ 10.000,00 ou mais: o CPF do cliente é obrigatório.");
+  }
+  if (V.doc === "NF-e") {
+    if (!V.clienteId) L.push("A NF-e precisa de um cliente cadastrado, com CPF/CNPJ e endereço completo.");
+    else if (V.cli) { const f = faltaNoCliente(V.cli); if (f.length) L.push("Falta no cadastro do cliente: " + f.join(", ") + "."); }
+  }
+  return L;
+}
+async function carregarClienteVenda(){
+  const V = S.venda; if (!V.clienteId) { V.cli = null; return; }
+  const id = V.clienteId, { data } = await sb.from("clientes").select(CLI_SEL).eq("id", id).maybeSingle();
+  if (S.venda.clienteId !== id) return;
+  S.venda.cli = data || null;
+  if (cliEhCnpj(S.venda) && S.venda.doc === "NFC-e") { S.venda.doc = "NF-e"; toast("Cliente com CNPJ: o documento mudou para NF-e."); }
+  salvarVenda(); if ($("#lateral")) renderLateral();
+}
 function gtinValido(g){ const d = String(g || ""); if (!/^\d+$/.test(d) || ![8,12,13,14].includes(d.length)) return false;
   let s = 0; for (let i = 1; i < d.length; i++) s += Number(d[d.length - 1 - i]) * (i % 2 ? 3 : 1); return (10 - s % 10) % 10 === Number(d[d.length - 1]); }
 const PISCOFINS_CST = [["49","49 · Outras operações de saída"],["99","99 · Outras operações"],["01","01 · Tributável (alíquota básica)"],["04","04 · Monofásica (alíquota zero na revenda)"],["05","05 · Substituição tributária"],["06","06 · Alíquota zero"],["07","07 · Isenta"],["08","08 · Sem incidência"],["09","09 · Com suspensão"]];
 
 /* ---------- carrinho sempre com o preço e o fiscal atuais ---------- */
 async function atualizarCarrinho(){
-  const V = S.venda; if (!V.itens.length) return;
-  const { data } = await sb.from("item_marcas").select("id,preco_venda,gtin,itens(ncm,cest,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
+  const V = S.venda; if (V.clienteId) carregarClienteVenda();
+  if (!V.itens.length) return;
+  const { data } = await sb.from("item_marcas").select("id,preco_venda,gtin,itens(ncm,cest,sem_cest,csosn,cfop_estadual)").in("id", V.itens.map(l => l.marca_id));
   let mudou = false;
   (data || []).forEach(m => V.itens.filter(l => l.marca_id === m.id).forEach(l => {
     const ok = fiscalCompleto(m.itens);
@@ -981,7 +1019,7 @@ function renderItem(){
         <div style="font-size:20px;font-weight:700;line-height:1.25">${esc(it.titulo)}</div>
         <div class="muted" style="margin-top:4px">Ref. ${esc(it.referencia)}${it.grupo ? " · " + esc(it.grupo) : ""}${it.subgrupo ? " › " + esc(it.subgrupo) : ""}${it.endereco ? " · Local: " + esc(it.endereco) : ""}</div>
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-          ${fiscalOk ? `<span class="tag o">NCM ${esc(it.ncm)} · CSOSN ${esc(it.csosn)} · CFOP ${esc(it.cfop_estadual)}</span>` : `<span class="tag d">Dados fiscais incompletos${it.ncm && it.csosn && it.cfop_estadual ? " (falta o CEST: o CSOSN é de substituição tributária)" : ""}</span>`}
+          ${fiscalOk ? `<span class="tag o">NCM ${esc(it.ncm)} · CSOSN ${esc(it.csosn)} · CFOP ${esc(it.cfop_estadual)}</span>` : `<span class="tag d">Dados fiscais incompletos${it.ncm && it.csosn && it.cfop_estadual ? " (falta o CEST)" : ""}</span>`}
           ${!it.ativo ? `<span class="tag d">DESATIVADO${it.desativado_em_estoque ? " · EM ESTOQUE" : ""}</span>` : ""}
         </div>
       </div>
@@ -1032,10 +1070,8 @@ function formFiscal(it){
       ${it.fiscal_proprio ? `<span class="tag w">Próprio deste item</span><button class="link" onclick="voltarPadrao()">Voltar a usar o padrão do tipo</button>` : `<span class="tag c">Usa o padrão do tipo de peça (Extras › Dados fiscais)</span>`}</div>
     <div class="grade2">
       <label>NCM (8 dígitos)<input class="inp" id="fNcm" list="listaNcm" maxlength="80" autocomplete="off" placeholder="código ou descrição" value="${esc(it.ncm || "")}" oninput="sugerirNcm(this.value)"></label>
-      <label>CEST (conforme o NCM)${campoCest("fCest", it.cest)}</label>
+      <label>CEST (conforme o NCM)${campoCest("fCest", it.cest, it.sem_cest)}</label>
       <label>CSOSN<select class="inp" id="fCsosn">${op("","—",it.csosn)}${op("102","102 · sem permissão de crédito",it.csosn)}${op("500","500 · ICMS-ST já recolhido",it.csosn)}${op("101","101",it.csosn)}${op("103","103",it.csosn)}${op("300","300 · imune",it.csosn)}${op("400","400 · não tributada",it.csosn)}${op("900","900 · outros",it.csosn)}</select></label>
-      <label>CFOP dentro de GO<select class="inp" id="fCfop">${op("","—",it.cfop_estadual)}${op("5102","5102 · venda normal",it.cfop_estadual)}${op("5405","5405 · venda com ST",it.cfop_estadual)}</select></label>
-      <label>CFOP fora de GO<select class="inp" id="fCfop6">${op("","—",it.cfop_interestadual)}${op("6102","6102",it.cfop_interestadual)}${op("6403","6403",it.cfop_interestadual)}${op("6404","6404",it.cfop_interestadual)}</select></label>
       <label>Origem<select class="inp" id="fOrig">${op(0,"0 · Nacional",it.origem)}${op(1,"1 · Importação direta",it.origem)}${op(2,"2 · Estrangeira (mercado interno)",it.origem)}${op(3,"3 · Nacional >40% importado",it.origem)}${op(5,"5 · Nacional ≤40% importado",it.origem)}${op(8,"8 · Nacional >70% importado",it.origem)}</select></label>
       <label>Unidade<input class="inp" id="fUn" maxlength="6" value="${esc(it.unidade || "UN")}"></label>
       <label>CST IBS/CBS<input class="inp" id="fCst" inputmode="numeric" maxlength="3" value="${esc(it.cst_ibscbs || "")}" placeholder="${S.config.cst_ibscbs ? "padrão da loja: " + S.config.cst_ibscbs : "3 dígitos"}"></label>
@@ -1045,6 +1081,7 @@ function formFiscal(it){
       <label class="${S.config.controla_estoque ? "" : "oculto"}">Estoque máximo<input class="inp" id="fMax" type="number" min="0" value="${it.estoque_max ?? ""}"></label>
     </div>
     <label style="flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--texto)" class="${S.config.controla_estoque ? "" : "oculto"}"><input type="checkbox" id="fCtrl" ${it.controla_estoque ? "checked" : ""}> Contar o estoque deste item (desmarque para lâmpadas, fusíveis…)</label>
+    <div class="muted" style="font-size:12px">O CFOP sai sozinho da operação: 102 → 5102; 500 → 5405.</div>
     <div class="muted" style="font-size:12px">CST IBS/CBS e cClassTrib: obrigatórios no Simples a partir de 01/03/2027. Em branco, vale o padrão da loja (Extras › Fiscal).</div>
     <div id="ncmDesc" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarFiscal()">Salvar dados próprios deste item</button>
@@ -1062,7 +1099,7 @@ async function voltarPadrao(){
   await sb.rpc("aplicar_perfis_titulo"); toast("O item voltou a usar o padrão do tipo de peça."); abrirItem(S.item.id);
 }
 async function salvarFiscal(){
-  const ncm = soDig($("#fNcm").value), cest = soDig($("#fCest").value);
+  const ncm = soDig($("#fNcm").value), semCest = $("#fCest").value === "NA", cest = soDig($("#fCest").value);
   if (/[A-Za-zÀ-ú]/.test($("#fNcm").value)) return toast("No campo NCM, escolha um código da lista (8 números).");
   if (ncm && ncm.length !== 8) return toast("O NCM precisa ter 8 dígitos.");
   if (ncm && !(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
@@ -1071,10 +1108,10 @@ async function salvarFiscal(){
   if (cst && cst.length !== 3) return toast("O CST do IBS/CBS tem 3 dígitos.");
   if (ccl && ccl.length !== 6) return toast("O cClassTrib tem 6 dígitos.");
   const ativ = soDig($("#fAtiv").value); if (ativ && ativ.length !== 2) return toast("A atividade do Simples tem 2 dígitos.");
-  if (CSOSN_ST.includes($("#fCsosn").value) && !cest) return toast("Com CSOSN de substituição tributária o CEST é obrigatório.");
+  if (ncm && faltaCest({ ncm, cest, sem_cest: semCest, csosn: $("#fCsosn").value })) return toast(CSOSN_ST.includes($("#fCsosn").value) ? "Com CSOSN de substituição tributária o CEST é obrigatório." : "Este NCM tem CEST: escolha um da lista.");
   const num = v => v === "" ? null : Number(v);
-  const up = { ncm: ncm || null, cest: cest || null, csosn: $("#fCsosn").value || null, cfop_estadual: $("#fCfop").value || null,
-    cfop_interestadual: $("#fCfop6").value || null, origem: Number($("#fOrig").value), unidade: ($("#fUn").value || "UN").toUpperCase(),
+  const up = { ncm: ncm || null, cest: cest || null, sem_cest: semCest, csosn: $("#fCsosn").value || null, cfop_estadual: cfopDaOperacao($("#fCsosn").value),
+    cfop_interestadual: cfopDaOperacao($("#fCsosn").value, true), origem: Number($("#fOrig").value), unidade: ($("#fUn").value || "UN").toUpperCase(),
     cst_ibscbs: cst || null, cclasstrib: ccl || null, cativsn: ativ || null,
     estoque_min: num($("#fMin").value), estoque_max: num($("#fMax").value), controla_estoque: $("#fCtrl").checked, fiscal_proprio: true, atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("itens").update(up).eq("id", S.item.id);
@@ -1150,7 +1187,9 @@ function renderLateral(){
     <button class="inp" style="text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center" onclick="abrirModalCliente()"><span>${esc(V.clienteNome)}</span><span class="muted">trocar</span></button>
     <div class="lbl">Documento</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px">${["NFC-e","NF-e","Pedido sem nota"].map(d => chip(V.doc===d, d, `setVenda('doc','${d}')`)).join("")}</div>
-    ${V.doc === "NF-e" && !V.clienteId ? `<div class="msg" style="padding:8px 10px;font-size:13px">A NF-e precisa de um cliente cadastrado com CPF/CNPJ e endereço.</div>` : ""}
+    ${V.doc === "NFC-e" && !V.clienteId ? `<label class="lbl" for="cpfNota">CPF na nota (opcional)</label><input id="cpfNota" class="inp" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00" value="${esc(V.cpf ? mascaraDoc(V.cpf) : "")}" oninput="this.value=mascaraDoc(this.value);S.venda.cpf=docLimpo(this.value);salvarVenda()" onchange="setTimeout(renderLateral,200)">` : ""}
+    ${V.doc === "NF-e" && cliForaComIe(V) ? `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" ${V.revenda ? "checked" : ""} onchange="setVenda('revenda',this.checked)"> Empresa de ${esc(V.cli.uf)} comprando para revender (CFOP 6102)</label>` : ""}
+    ${V.doc !== "Pedido sem nota" && problemasCliente(V).length ? `<div class="msg" style="padding:8px 10px;font-size:13px;border-color:#E8B4B4;background:#FBEAEA">${problemasCliente(V).map(esc).join("<br>")}${V.doc === "NF-e" && V.clienteId ? ` <button class="link" onclick="completarCliente()">Completar cadastro</button>` : ""}</div>` : ""}
     <div class="lbl">Desconto</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${chip(V.descModo==="geral","Geral","setVenda('descModo','geral')")}${chip(V.descModo==="item","Por item","setVenda('descModo','item')")}
       ${V.descModo === "geral" ? `<input class="inp" style="width:90px" type="number" min="0" max="100" value="${V.desc || 0}" onchange="setVenda('desc',Math.min(100,Math.max(0,Number(this.value)||0)))" aria-label="Desconto geral em porcentagem"><span class="muted">%</span>` : ""}</div>
@@ -1194,7 +1233,7 @@ function completarPagto(){
   const vazio = S.venda.pagtos.find(p => !Number(p.valor)) || (S.venda.pagtos.push({ forma: "pix", valor: "" }), S.venda.pagtos[S.venda.pagtos.length - 1]);
   vazio.valor = Math.round((t - pago) * 100) / 100; salvarVenda(); renderLateral();
 }
-function vendaVazia(){ return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", doc: "NFC-e", pagto: "dinheiro", descModo: "geral", desc: 0, acrescimo: 0, recebido: 0, dividir: false, pagtos: [], clienteDefinido: false }; }
+function vendaVazia(){ return { itens: [], clienteId: null, clienteNome: "Cliente de balcão (sem cadastro)", cli: null, cpf: "", revenda: false, doc: "NFC-e", pagto: "dinheiro", descModo: "geral", desc: 0, acrescimo: 0, recebido: 0, dividir: false, pagtos: [], clienteDefinido: false }; }
 function limparVenda(){
   if (S.venda.itens.length && !confirm("Limpar todos os itens da venda?")) return;
   S.venda = vendaVazia(); salvarVenda(); renderLinhas(); renderLateral(); abrirModalCliente();
@@ -1207,7 +1246,7 @@ function problemasNota(V){
   V.itens.forEach(l => {
     const nome = `${l.titulo} (${l.marca}${l.codigo ? " " + l.codigo : ""})`;
     if (l.gtin && !gtinValido(l.gtin)) L.push(`${nome}: EAN ${l.gtin} fora do padrão. Corrija o EAN ou apague (sem EAN a nota sai como "SEM GTIN").`);
-    if (!l.fiscalOk) L.push(`${nome}: dados fiscais incompletos (NCM, operação, CFOP ou CEST).`);
+    if (!l.fiscalOk) L.push(`${nome}: dados fiscais incompletos (NCM, CEST ou operação).`);
   });
   return L;
 }
@@ -1219,17 +1258,20 @@ async function finalizarVenda(){
   if (V.itens.some(l => l.preco == null)) return toast("Há item sem preço. Defina o valor no item antes de finalizar.");
   if (pctDesc() > Number(S.perfil?.limite_desconto || 0) + 0.001 && !(S.perfil && S.perfil.pode_aprovar)) return toast("Desconto acima do seu limite: chame o gerente.");
   if (pago + 0.004 < t.total) return toast("O pagamento não cobre o total da venda.");
-  if (V.doc === "NF-e" && !V.clienteId) return toast("A NF-e precisa de um cliente cadastrado.");
+  if (V.doc !== "Pedido sem nota") { if (V.clienteId) await carregarClienteVenda(); const pc = problemasCliente(V); if (pc.length) { renderLateral(); return aviso(pc[0]); } }
   const fator = V.descModo === "geral" ? (V.desc || 0) / 100 : 0;
   const itens = V.itens.map(l => ({ marca_id: l.marca_id, qtd: l.qtd, preco: l.preco, desconto: V.descModo === "item" ? Math.round(l.preco * l.qtd * (l.desc || 0)) / 100 : 0 }));
   const descGeral = Math.round(t.bruto * fator * 100) / 100;
   finalizando = true;
-  const { data, error } = await sb.rpc("finalizar_venda", { p: { cliente_id: V.clienteId, cliente_nome: V.clienteNome,
+  const { data, error } = await sb.rpc("finalizar_venda", { p: { cliente_id: V.clienteId, cliente_nome: V.clienteNome, cpf_nota: V.doc === "NFC-e" && !V.clienteId ? docLimpo(V.cpf || "") : "", revenda: V.doc === "NF-e" && cliForaComIe(V) && !!V.revenda,
     documento: { "NFC-e": "nfce", "NF-e": "nfe", "Pedido sem nota": "sem_nota" }[V.doc], orcamento_id: V.orcamentoId || null, desconto: descGeral, acrescimo: t.acr, itens, pagamentos: pg } });
   finalizando = false;
   if (error) {
     const m = error.message || "";
     if (m.includes("CAIXA_FECHADO")) { S.caixa = null; renderLateral(); return aviso("O caixa foi fechado. Abra o caixa para vender."); }
+    if (m.includes("CNPJ_USA_NFE")) return aviso("Cliente com CNPJ: em Goiás a nota é a NF-e.");
+    if (m.includes("CPF_OBRIGATORIO")) return aviso("Venda de R$ 10.000,00 ou mais: informe o CPF do cliente.");
+    if (m.includes("CLIENTE_INCOMPLETO")) return aviso("Complete o cadastro do cliente (CPF/CNPJ e endereço) para a NF-e.");
     if (m.includes("PAGAMENTO_INSUFICIENTE")) return toast("O pagamento não cobre o total da venda.");
     return toast("Não foi possível finalizar: " + m);
   }
@@ -1358,8 +1400,14 @@ async function buscaCliModal(q){
     : `<div class="muted" style="padding:12px">Nenhum cliente encontrado.</div>`;
 }
 function escolherCliente(id, nome){
-  Object.assign(S.venda, { clienteId: id, clienteNome: nome, clienteDefinido: true });
-  salvarVenda(); $("#modalCli").innerHTML = ""; renderLateral(); setTimeout(() => $("#busca") && $("#busca").focus(), 30);
+  Object.assign(S.venda, { clienteId: id, clienteNome: nome, clienteDefinido: true, cli: null, cpf: "", revenda: false });
+  salvarVenda(); $("#modalCli").innerHTML = ""; renderLateral(); carregarClienteVenda(); setTimeout(() => $("#busca") && $("#busca").focus(), 30);
+}
+// completa o cadastro do cliente sem sair da venda
+async function completarCliente(){
+  const { data: c } = await sb.from("clientes").select("*").eq("id", S.venda.clienteId).single(); if (!c) return toast("Não achei o cliente.");
+  $("#modalCli").innerHTML = `<div class="modal" role="dialog" aria-label="Completar cadastro"><div class="card"><div style="font-size:18px;font-weight:700">Completar cadastro</div>${camposCliente(c)}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="salvarCliente(true,'${c.id}')">Salvar e voltar à venda</button><button class="btn" onclick="$('#modalCli').innerHTML=''">Cancelar</button></div></div></div>`;
 }
 function formCadModal(){
   $("#mCad").innerHTML = `<div class="form-cad">${camposCliente({})}
@@ -1474,7 +1522,7 @@ async function excluirOrc(id, n){
 }
 async function abrirOrcNaVenda(id){
   if (S.venda.itens.length && !confirm("A venda atual tem itens. Trocar pelos itens do orçamento?")) return;
-  const { data: o } = await sb.from("orcamentos").select("*,orcamento_itens(*,item_marcas(preco_venda,ativo,itens(ncm,cest,csosn,cfop_estadual,titulo)))").eq("id", id).single();
+  const { data: o } = await sb.from("orcamentos").select("*,orcamento_itens(*,item_marcas(preco_venda,ativo,itens(ncm,cest,sem_cest,csosn,cfop_estadual,titulo)))").eq("id", id).single();
   if (!o) return;
   const itens = [...o.orcamento_itens].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)).map(i => { const m = i.item_marcas || {}, it = m.itens || {};
     return { marca_id: i.marca_id, item_id: i.item_id, titulo: it.titulo || i.descricao, marca: i.marca, codigo: i.codigo, qtd: Number(i.quantidade),
@@ -2206,8 +2254,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 32;
+const VERSAO = 33;
 const VERSOES = [
+  [33, "31/12/2026", "Correções fiscais: CEST exigido sempre que o NCM tem CEST; cliente com CNPJ sai em NF-e; CPF na nota (obrigatório a partir de R$ 10.000); NF-e confere o endereço e grava o código do município (o CEP preenche sozinho); CFOP automático (venda de balcão = 5102); rótulos do regime IBS/CBS corrigidos."],
   [32, "30/12/2026", "Campos de busca (título, código e EAN) sempre em MAIÚSCULA. Item apagado no catálogo some das buscas do sistema na próxima atualização (não é apagado do banco; vendas e orçamentos antigos continuam). Se voltar no catálogo, volta no sistema."],
   [31, "30/12/2026", "Busca por título igual ao catálogo: busca a cada letra, lista de tipos de peça com a quantidade (setas + Enter para escolher) e botão de título GERAL/DETALHADO dentro do campo."],
   [30, "30/12/2026", "O sistema não grava mais nada no catálogo. Novo botão Exportar EANs (Extras › Atualizar do catálogo): gera um lote .zip com os EANs cadastrados no sistema, para importar no catálogo com Mesclar."],
@@ -2337,9 +2386,10 @@ function camposCliente(c){
     <div><input class="inp" id="cDoc" aria-label="CPF ou CNPJ" placeholder="CPF ou CNPJ" maxlength="18" autocomplete="off" value="${esc(fmtDoc(c.cpf_cnpj))}" oninput="digitarDoc(this)"></div>
     <input class="inp" id="cTel" aria-label="Telefone" placeholder="Telefone" inputmode="tel" value="${esc(c.telefone || "")}">
     <select class="inp" id="cTipo" aria-label="Tipo"><option value="balcao">Balcão</option><option value="oficina" ${c.tipo==="oficina"?"selected":""}>Oficina</option><option value="empresa" ${c.tipo==="empresa"?"selected":""}>Empresa</option></select>
-    <input class="inp" id="cIe" aria-label="Inscrição estadual" placeholder="Inscrição estadual (empresa)" value="${esc(c.inscricao_estadual || "")}">
+    <input class="inp" id="cIe" aria-label="Inscrição estadual" placeholder="Inscrição estadual (empresa)" value="${esc(c.inscricao_estadual || "")}" oninput="if(this.value.trim())$('#cInd').value='1'">
+    <select class="inp" id="cInd" aria-label="Situação da inscrição estadual"><option value="9">Sem inscrição estadual</option><option value="1" ${Number(c.indicador_ie)===1?"selected":""}>Tem inscrição estadual</option><option value="2" ${Number(c.indicador_ie)===2?"selected":""}>Isento de inscrição estadual</option></select>
     <input class="inp" id="cEmail" aria-label="E-mail" placeholder="E-mail (para enviar a nota)" value="${esc(c.email || "")}">
-    <input class="inp" id="cCep" aria-label="CEP" placeholder="CEP" inputmode="numeric" value="${esc(c.cep || "")}">
+    <input class="inp" id="cCep" aria-label="CEP" placeholder="CEP (preenche o endereço)" inputmode="numeric" maxlength="9" value="${esc(c.cep || "")}" oninput="cepDigitado(this)">
     <input class="inp" id="cRua" aria-label="Endereço" placeholder="Rua / avenida" value="${esc(c.logradouro || "")}">
     <input class="inp" id="cNum" aria-label="Número" placeholder="Número" value="${esc(c.numero || "")}">
     <input class="inp" id="cBairro" aria-label="Bairro" placeholder="Bairro" value="${esc(c.bairro || "")}">
@@ -2347,14 +2397,41 @@ function camposCliente(c){
     <input class="inp" id="cUf" aria-label="UF" placeholder="UF" maxlength="2" value="${esc(c.uf || "")}">
   </div><div class="muted" style="font-size:12px">Para NFC-e basta o nome (ou nada). Para NF-e: CPF/CNPJ e endereço completo.</div>`;
 }
+// CEP → endereço e código do município (ViaCEP)
+let cepSeq = 0;
+async function cepDigitado(el){
+  const d = soDig(el.value), seq = ++cepSeq; if (d.length !== 8) return;
+  try {
+    const r = await (await fetch(`https://viacep.com.br/ws/${d}/json/`)).json(); if (seq !== cepSeq || !$("#cCep")) return;
+    if (r.erro) return toast("CEP não encontrado. Confira os números.");
+    if (r.logradouro) $("#cRua").value = r.logradouro; if (r.bairro) $("#cBairro").value = r.bairro;
+    $("#cCidade").value = r.localidade || ""; $("#cUf").value = r.uf || ""; if (!$("#cNum").value) $("#cNum").focus();
+  } catch(e) {}
+}
+// código IBGE pela cidade + UF (tabela oficial do IBGE)
+const ibgeCache = {};
+async function codigoMunicipio(cidade, uf){
+  if (!cidade || !uf) return null;
+  const n = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]/g, "").toUpperCase();
+  try { ibgeCache[uf] = ibgeCache[uf] || await (await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`)).json(); } catch(e) { return undefined; }
+  const m = (ibgeCache[uf] || []).find(x => n(x.nome) === n(cidade)); return m ? String(m.id) : null;
+}
 async function salvarCliente(usarNaVenda, id){
   const nome = $("#cNome").value.trim(); if (!nome) return toast("Informe o nome.");
   const doc = docLimpo($("#cDoc").value), errDoc = erroDoc(doc);
   if (errDoc) { $("#cDoc").focus(); return toast(errDoc); }
+  const ie = $("#cIe").value.trim(), ind = Number($("#cInd").value), cidade = $("#cCidade").value.trim(), uf = $("#cUf").value.trim().toUpperCase();
+  if (ind === 1 && !ie) { $("#cIe").focus(); return toast("Informe o número da inscrição estadual."); }
+  if (ind !== 1 && ie) return toast("Há inscrição estadual preenchida: escolha \"Tem inscrição estadual\" ou apague o número.");
+  if (uf && !/^(AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|SP|TO)$/.test(uf)) { $("#cUf").focus(); return toast("UF inválida."); }
+  if ($("#cCep").value.trim() && soDig($("#cCep").value).length !== 8) { $("#cCep").focus(); return toast("O CEP tem 8 números."); }
+  const codMun = await codigoMunicipio(cidade, uf);
+  if (codMun === null && cidade && uf) { $("#cCidade").focus(); return toast(`Não achei a cidade "${cidade}" em ${uf}. Confira o nome.`); }
   const reg = { nome, cpf_cnpj: doc || null, tipo_pessoa: doc.length === 14 ? "J" : "F", telefone: $("#cTel").value.trim() || null, tipo: $("#cTipo").value,
-    inscricao_estadual: $("#cIe").value.trim() || null, indicador_ie: $("#cIe").value.trim() ? 1 : 9, email: $("#cEmail").value.trim() || null,
+    inscricao_estadual: ie || null, indicador_ie: ind, email: $("#cEmail").value.trim() || null,
     cep: soDig($("#cCep").value) || null, logradouro: $("#cRua").value.trim() || null, numero: $("#cNum").value.trim() || null,
-    bairro: $("#cBairro").value.trim() || null, municipio: $("#cCidade").value.trim() || null, uf: ($("#cUf").value.trim().toUpperCase() || null) };
+    bairro: $("#cBairro").value.trim() || null, municipio: cidade || null, uf: uf || null, codigo_municipio: codMun || null };
+  if (codMun === undefined) { delete reg.codigo_municipio; toast("Sem acesso à tabela do IBGE agora: salve de novo depois para gravar o código da cidade."); }
   const q = id ? sb.from("clientes").update(reg).eq("id", id).select().single() : sb.from("clientes").insert(reg).select().single();
   const { data, error } = await q;
   if (error) return toast(error.code === "23505" ? "Já existe um cliente com esse CPF/CNPJ." : "Não salvou: " + error.message);
@@ -2520,9 +2597,9 @@ async function extrasFiscal(alvo){
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;font-size:14px">
       <div><b>Igual ao sistema atual da loja: para cada tipo de peça você define só o NCM, o CEST e a Operação (CSOSN).</b> O resto é fixo da loja e já está preenchido.</div>
       <div><b>NCM</b>: a classificação da mercadoria (8 números). Ex.: bico injetor = 8409.99.61.</div>
-      <div><b>CEST</b>: código de 7 números que depende do NCM: cada NCM tem o seu CEST (ou nenhum). Ele aparece no cadastro do sistema atual e nas notas de compra. Se o NCM não tem CEST, deixe vazio.</div>
+      <div><b>CEST</b>: código de 7 números que depende do NCM: cada NCM tem o seu CEST (ou nenhum). Ele aparece no cadastro do sistema atual e nas notas de compra. Ele vai na nota sempre que o NCM tem CEST, mesmo sem substituição tributária. Se nenhum da lista descreve a peça, escolha "Nenhum destes".</div>
       <div><b>Operação (CSOSN)</b>: no Simples, <b>102</b> (tributada pelo Simples Nacional sem permissão de crédito) serve para quase tudo; é o padrão da loja. Mude só se o contador orientar outro para algum tipo.</div>
-      <div><b>CFOP</b>: sai sozinho da operação. Com 102 → 5102 (venda dentro de GO) / 6102 (fora de GO).</div>
+      <div><b>CFOP</b>: sai sozinho da operação. Como a loja só vende no balcão, 102 → 5102 para todo cliente, mesmo de outro estado. Só vira 6102 quando uma empresa de fora, com inscrição estadual, compra para revender.</div>
       <div><b>Fixos da loja</b> (iguais ao sistema atual): PIS 99, COFINS 99, IPI 53 (saída não tributada) com enquadramento 999, origem 0 (nacional), unidade UN.</div>
       <div><b>IBS/CBS, cClassTrib, regime do IBS/CBS e atividade do Simples</b>: campos novos da reforma, obrigatórios a partir de 01/03/2027. São da empresa (um valor para tudo); peça ao contador.</div>
     </div>
@@ -2547,7 +2624,7 @@ async function extrasFiscal(alvo){
       <label class="lbl">CST da COFINS<select class="inp" id="lCof">${opc(PISCOFINS_CST, c.cofins_cst)}</select></label>
       <label class="lbl">CST IBS/CBS (2027)<input class="inp" id="lCst" inputmode="numeric" maxlength="3" value="${esc(c.cst_ibscbs || "")}" placeholder="3 dígitos"></label>
       <label class="lbl">cClassTrib (2027)<input class="inp" id="lCcl" inputmode="numeric" maxlength="6" value="${esc(c.cclasstrib || "")}" placeholder="6 dígitos"></label>
-      <label class="lbl">Regime do IBS/CBS<select class="inp" id="lReg">${opc([["1","1 · Recolhe IBS/CBS dentro do Simples (DAS)"],["2","2 · Optou pelo regime regular"]], c.tp_regime_ibscbs)}</select></label>
+      <label class="lbl">Regime do IBS/CBS<select class="inp" id="lReg">${opc([["0","Simples comum: IBS/CBS dentro do DAS"],["1","Optou pelo regime regular: paga IBS/CBS por fora"]], c.tp_regime_ibscbs)}</select></label>
       <label class="lbl">Atividade do Simples (cAtivSN)<input class="inp" id="lAtiv" inputmode="numeric" maxlength="2" value="${esc(c.cativsn || "")}" placeholder="2 dígitos"></label></div>
     <div><button class="btn p" onclick="salvarPadraoLoja()">Salvar padrões da loja</button></div></div>
 
@@ -2594,23 +2671,23 @@ function formTipo(t, p){
     <div style="font-weight:600">${esc(t.tipo)} <span class="muted" style="font-weight:400">· ${t.itens} item(ns)</span></div>
     <div class="grade2">
       <label>NCM<input class="inp" id="tNcm" list="listaNcm" maxlength="80" autocomplete="off" value="${esc(p.ncm || "")}" oninput="sugerirNcm(this.value)" placeholder="código ou descrição (ex.: amortecedor)"></label>
-      <label>CEST (conforme o NCM)${campoCest("tCest", p.cest)}</label>
+      <label>CEST (conforme o NCM)${campoCest("tCest", p.cest, p.sem_cest)}</label>
       <label>Operação (CSOSN)<select class="inp" id="tCs">${op("", "Padrão da loja (" + (S.config.csosn_padrao || "102") + ")", p.csosn || "")}${["101","102","103","300","400","500","900"].filter(v => v !== (S.config.csosn_padrao || "102")).map(v => op(v, v, p.csosn || "")).join("")}</select></label>
       <label>Origem<select class="inp" id="tOrig">${op(0,"0 · Nacional",p.origem)}${op(1,"1 · Importação direta",p.origem)}${op(2,"2 · Estrangeira (mercado interno)",p.origem)}${op(3,"3 · Nacional >40% importado",p.origem)}${op(5,"5 · Nacional ≤40% importado",p.origem)}${op(8,"8 · Nacional >70% importado",p.origem)}</select></label>
       <label>Unidade<input class="inp" id="tUn" maxlength="6" value="${esc(p.unidade || "UN")}"></label>
     </div>
     <div id="ncmDesc" class="muted" style="font-size:12px"></div><div id="cestDica" class="muted" style="font-size:12px"></div><datalist id="listaNcm"></datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn p" onclick="salvarTipo(${esc(JSON.stringify(t.tipo))})">Salvar e aplicar nos itens</button>
-      <span class="muted">Vale para até ${t.itens - Number(t.proprios || 0)} item(ns) deste tipo. O CFOP sai da operação (102 → 5102/6102).</span></div>
+      <span class="muted">Vale para até ${t.itens - Number(t.proprios || 0)} item(ns) deste tipo. O CFOP sai da operação (102 → 5102).</span></div>
   </div>`;
 }
 let ncmSeq = 0;
 // "Posição › Subposição › Item": na lista aparece primeiro o item (a parte específica)
 const ncmRotulo = d => { const p = String(d || "").split(" › "); return p.length > 1 ? p[p.length - 1] + " — " + p[0] : p[0]; };
 /* CEST: as opções vêm da tabela do Convênio ICMS 142/2018 conforme o NCM */
-function campoCest(id, atual){
-  atual = soDig(atual || "");
-  return `<select class="inp cest-campo" id="${id}" data-atual="${atual}" onchange="dicaCest(this)"><option value="${atual}">${atual ? fmtCest(atual) : "— escolha o NCM primeiro —"}</option></select>`;
+function campoCest(id, atual, semCest){
+  atual = semCest ? "NA" : soDig(atual || "");
+  return `<select class="inp cest-campo" id="${id}" data-atual="${atual}" onchange="dicaCest(this)"><option value="${atual}">${atual === "NA" ? "Nenhum destes (sem CEST)" : atual ? fmtCest(atual) : "— escolha o NCM primeiro —"}</option></select>`;
 }
 function dicaCest(el){
   const box = document.getElementById("cestDica") || (() => { const d = document.createElement("div"); d.id = "cestDica"; d.className = "muted"; d.style.fontSize = "12px"; const n = document.getElementById("ncmDesc"); if (n) n.insertAdjacentElement("afterend", d); return d; })();
@@ -2623,16 +2700,16 @@ async function carregarCest(ncm){
   if (d.length !== 8) return;
   if (S.cestTotal === undefined) { const { count } = await sb.from("cest_ncm").select("cest", { count: "exact", head: true }); S.cestTotal = count || 0; }
   const { data, error } = await sb.rpc("cest_do_ncm", { p_ncm: d }); if (seq !== cestSeq) return;
-  if (error || !S.cestTotal) { el.outerHTML = `<input class="inp cest-campo" id="${el.id}" inputmode="numeric" maxlength="9" placeholder="tabela de CEST não carregada: digite" value="${fmtCest(escolhido || salvo)}" oninput="this.value=fmtCest(this.value)">`; return; }
+  if (error || !S.cestTotal) { el.outerHTML = `<input class="inp cest-campo" id="${el.id}" inputmode="numeric" maxlength="9" placeholder="tabela de CEST não carregada: digite" value="${fmtCest(soDig(escolhido || salvo))}" oninput="this.value=fmtCest(this.value)">`; return; }
   const L = data || [];
   // mantém a escolha se ainda vale para o NCM; senão, o CEST gravado (com aviso se não for deste NCM)
-  const atual = L.some(c => c.cest === escolhido) ? escolhido : salvo, tem = L.some(c => c.cest === atual);
+  const atual = escolhido === "NA" || L.some(c => c.cest === escolhido) ? escolhido : salvo, tem = atual === "NA" || L.some(c => c.cest === atual);
   let h = "";
-  if (!L.length) h = `<option value="">Este NCM não tem CEST</option>` + (atual ? `<option value="${atual}" selected>${fmtCest(atual)} (salvo antes; não é deste NCM)</option>` : "");
+  if (!L.length) h = `<option value="">Este NCM não tem CEST</option>` + (atual && atual !== "NA" ? `<option value="${atual}" selected>${fmtCest(atual)} (salvo antes; não é deste NCM)</option>` : "");
   else {
-    h = `<option value="">${L.length > 1 ? "— escolha o CEST —" : "Sem CEST"}</option>`;
+    h = `<option value="">— escolha o CEST —</option>`;
     if (atual && !tem) h += `<option value="${atual}" selected>${fmtCest(atual)} (salvo antes; não é deste NCM)</option>`;
-    h += L.map(c => `<option value="${c.cest}" data-desc="${esc(c.descricao)}" ${c.cest === atual || (!atual && L.length === 1) ? "selected" : ""}>${fmtCest(c.cest)} · ${esc(c.descricao.slice(0, 70))}${c.descricao.length > 70 ? "…" : ""}</option>`).join("");
+    h += L.map(c => `<option value="${c.cest}" data-desc="${esc(c.descricao)}" ${c.cest === atual || (!atual && L.length === 1) ? "selected" : ""}>${fmtCest(c.cest)} · ${esc(c.descricao.slice(0, 70))}${c.descricao.length > 70 ? "…" : ""}</option>`).join("") + `<option value="NA" ${atual === "NA" ? "selected" : ""}>Nenhum destes descreve a peça (sem CEST)</option>`;
   }
   el.innerHTML = h; dicaCest(el);
 }
@@ -2650,12 +2727,12 @@ async function sugerirNcm(v){
 async function salvarTipo(tipo){
   const bruto = $("#tNcm").value;
   if (/[A-Za-zÀ-ú]/.test(bruto)) return toast("No campo NCM, escolha um código da lista (8 números).");
-  const ncm = soDig(bruto), cest = soDig($("#tCest").value), csosn = $("#tCs").value || null;
+  const ncm = soDig(bruto), semCest = $("#tCest").value === "NA", cest = soDig($("#tCest").value), csosn = $("#tCs").value || null;
   if (!ncm || ncm.length !== 8) return toast("Informe o NCM (8 números).");
   if (!(await ncmExiste(ncm))) return toast("NCM " + ncm + " não existe na tabela oficial vigente. Confira o código.");
   if (cest && cest.length !== 7) return toast("O CEST tem 7 números.");
-  if (csosn === "500" && !cest) return toast("Com a operação 500 o CEST é obrigatório.");
-  const reg = { tipo, ncm, cest: cest || null, csosn, origem: Number($("#tOrig").value), unidade: ($("#tUn").value || "UN").toUpperCase(), atualizado_em: new Date().toISOString() };
+  if (faltaCest({ ncm, cest, sem_cest: semCest, csosn: csosn || S.config.csosn_padrao })) return toast(csosn === "500" ? "Com a operação 500 o CEST é obrigatório." : "Este NCM tem CEST: escolha um da lista.");
+  const reg = { tipo, ncm, cest: cest || null, sem_cest: semCest, csosn, origem: Number($("#tOrig").value), unidade: ($("#tUn").value || "UN").toUpperCase(), atualizado_em: new Date().toISOString() };
   const { error } = await sb.from("perfis_titulo").upsert(reg, { onConflict: "tipo" });
   if (error) return toast("Não salvou: " + error.message);
   const { data: n, error: e2 } = await sb.rpc("aplicar_perfis_titulo");
@@ -2691,7 +2768,7 @@ function exportarFiscalContador(){
   L.push(["IPI situação tributária", c.ipi_cst]); L.push(["IPI enquadramento", c.ipi_cenq]);
   L.push(["CST PIS", c.pis_cst]); L.push(["CST COFINS", c.cofins_cst]);
   L.push(["CST IBS/CBS (a partir de 01/03/2027)", c.cst_ibscbs]); L.push(["cClassTrib (a partir de 01/03/2027)", c.cclasstrib]);
-  L.push(["Regime do IBS/CBS - tpRegimeIBSCBS (NT 2026.005)", c.tp_regime_ibscbs]); L.push(["Atividade do Simples - cAtivSN (NT 2026.005)", c.cativsn]);
+  L.push(["Regime do IBS/CBS - tpRegimeIBSCBS (NT 2026.005)", c.tp_regime_ibscbs == null ? "" : Number(c.tp_regime_ibscbs) === 1 ? "1 - regime regular" : "Simples comum (o campo não vai na nota)"]); L.push(["Atividade do Simples - cAtivSN (NT 2026.005)", c.cativsn]);
   L.push([]); L.push(["Empresa do Simples Nacional (CRT 1), varejo de autopeças, Cidade Ocidental - GO. Gerado em " + new Date().toLocaleString("pt-BR")]);
   const csv = "﻿" + L.map(l => l.map(cel).join(";")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "dados-fiscais-por-tipo.csv"; a.click();
