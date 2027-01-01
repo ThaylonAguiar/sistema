@@ -365,12 +365,12 @@ function ir(tela){
 }
 
 /* ============================== PAINEL (lobby) ============================== */
-const ABAS_PAINEL = [["geral","Visão geral"],["caixa","Caixa atual"],["caixas","Caixas anteriores"],["vendas","Vendas"],["xml","Entrada por XML"],["fin","Financeiro"]];
+const ABAS_PAINEL = [["geral","Visão geral"],["caixa","Caixa atual"],["caixas","Caixas anteriores"],["vendas","Vendas"],["notas","Notas fiscais"],["xml","Entrada por XML"],["fin","Financeiro"]];
 function telaPainel(){
   S.painelAba = S.painelAba || "geral";
-  $("#tela").innerHTML = `<div class="abas-painel" role="tablist">${ABAS_PAINEL.map(([k,l]) => `<button role="tab" aria-selected="${S.painelAba===k}" class="aba ${S.painelAba===k?"on":""}" onclick="S.painelAba='${k}';telaPainel()">${l}</button>`).join("")}</div>
+  $("#tela").innerHTML = `<div class="abas-painel" role="tablist">${ABAS_PAINEL.filter(([k]) => k !== "notas" || gerente()).map(([k,l]) => `<button role="tab" aria-selected="${S.painelAba===k}" class="aba ${S.painelAba===k?"on":""}" onclick="S.painelAba='${k}';telaPainel()">${l}</button>`).join("")}</div>
     <div id="painelCont" style="display:flex;flex-direction:column;gap:18px"></div>`;
-  ({ geral: painelGeral, caixa: telaCaixa, caixas: caixasAnteriores, vendas: painelVendas, xml: () => painelBreve("xml"), fin: () => painelBreve("fin") })[S.painelAba]();
+  ({ geral: painelGeral, caixa: telaCaixa, caixas: caixasAnteriores, vendas: painelVendas, notas: painelNotas, xml: () => painelBreve("xml"), fin: () => painelBreve("fin") })[S.painelAba]();
 }
 function irCaixa(){ S.painelAba = "caixa"; ir("painel"); }
 function painelBreve(k){ $("#painelCont").innerHTML = `<div class="card" style="max-width:760px;display:flex;flex-direction:column;gap:10px"><span class="tag w" style="align-self:flex-start">Próximas etapas</span><div style="line-height:1.6">${esc(DESCR[k])}</div></div>`; }
@@ -536,6 +536,7 @@ async function confirmarCancelarNota(id){
   try {
     const r = await nfServidor({ acao: "cancelar", id, motivo: mot });
     if (!r.cancelou) { bt.disabled = false; bt.textContent = "Cancelar a nota"; return erro("A SEFAZ não aceitou o cancelamento: " + r.mensagem); }
+    xmlCancelamento(id).catch(() => {}); // guarda já o XML do cancelamento
     let m = "Nota cancelada.";
     if (junto) { const { error } = await sb.rpc("cancelar_venda", { p_venda: S.vendaVista.id, p_motivo: mot }); m = error ? "A nota foi cancelada, mas a venda não: " + erroCancVenda(error) : "Nota e venda canceladas."; }
     fecharNota(); toast(m); painelVendas();
@@ -639,6 +640,119 @@ function imprimirCupom(){
   const w = window.open("", "_blank", "width=420,height=640"); if (!w) return toast("Libere as janelas pop-up para imprimir.");
   w.document.write(html); w.document.close();
 }
+/* ---------- Notas fiscais do mês e XML para o contador ---------- */
+const NOTA_COLS = "id,venda_id,modelo,status,serie,numero,chave,protocolo,mensagem_sefaz,motivo_cancelamento,cancelada_em,criado_em,valor:enviado->ValorTotal,vendas(numero,cliente_nome,status)";
+const nfAmb = () => (S.config && S.config.ambiente_fiscal) || "homologacao";
+const mesAtual = () => iso(new Date()).slice(0, 7);
+const mesSoma = (m, d) => { const [a, b] = m.split("-").map(Number), x = new Date(a, b - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
+const mesNome = m => new Date(m + "-15T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+// o banco devolve no máximo 1.000 linhas por vez
+async function todasLinhas(fazer, passo = 1000){
+  const L = []; for (let i = 0; ; i += passo) { const { data, error } = await fazer().range(i, i + passo - 1); if (error) throw new Error(error.message); L.push(...data); if (data.length < passo) return L; }
+}
+async function painelNotas(){
+  const N = S.pNotas = S.pNotas || { mes: mesAtual(), tipo: "", sit: "", q: "" };
+  const chip = (c, k, l) => `<button class="chip ${N[c] === k ? "on" : ""}" data-c="${c}" data-k="${k}" aria-pressed="${N[c] === k}" onclick="S.pNotas.${c}='${k}';desenharNotas()">${l}</button>`;
+  $("#painelCont").innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn s" onclick="S.pNotas.mes=mesSoma(S.pNotas.mes,-1);painelNotas()" aria-label="Mês anterior">‹</button>
+        <b style="min-width:150px;text-align:center">${mesNome(N.mes)}</b><button class="btn s" ${N.mes >= mesAtual() ? "disabled" : ""} onclick="S.pNotas.mes=mesSoma(S.pNotas.mes,1);painelNotas()" aria-label="Próximo mês">›</button>
+        ${nfAmb() === "homologacao" ? `<span class="tag w">Notas de teste</span>` : ""}<span style="flex:1"></span>
+        <button class="btn p" id="nzBtn" disabled onclick="baixarXmlMes()">⬇ XML do mês para o contador</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${chip("tipo","","Todos os tipos")}${chip("tipo","65","NFC-e")}${chip("tipo","55","NF-e")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${chip("sit","","Todas")}${chip("sit","autorizada","Autorizadas")}${chip("sit","cancelada","Canceladas")}${chip("sit","problema","Com problema")}</div>
+      <input class="inp" placeholder="Buscar por número da nota, da venda, cliente ou chave" aria-label="Buscar nota" value="${esc(N.q)}" oninput="S.pNotas.q=this.value;desenharNotas()"></div>
+    <div class="kpis" id="nKpi"></div><div id="nAvisos" style="display:flex;flex-direction:column;gap:10px"></div><div class="card" id="nLista"><div class="muted">Carregando…</div></div>`;
+  const mes = N.mes, de = mes + "-01T00:00:00-03:00", ate = mesSoma(mes, 1) + "-01T00:00:00-03:00";
+  try {
+    const [notas, vendas, ant] = await Promise.all([
+      todasLinhas(() => sb.from("notas_fiscais").select(NOTA_COLS).eq("ambiente", nfAmb()).gte("criado_em", de).lt("criado_em", ate).order("criado_em", { ascending: false }).order("id")),
+      todasLinhas(() => sb.from("vendas").select("id,numero,cliente_nome,total,finalizada_em,documento,notas_fiscais(status,ambiente)").eq("status", "finalizada").neq("documento", "sem_nota").gte("finalizada_em", de).lt("finalizada_em", ate).order("finalizada_em", { ascending: false }).order("id")),
+      Promise.all([55, 65].map(m => sb.from("notas_fiscais").select("modelo,serie,numero").eq("ambiente", nfAmb()).eq("modelo", m).in("status", ["autorizada", "cancelada", "denegada"]).lt("criado_em", de).order("criado_em", { ascending: false }).limit(1)))]);
+    if (!S.pNotas || S.pNotas.mes !== mes || !$("#nLista")) return;
+    N.dados = notas; N.semNota = vendas.filter(v => !v.notas_fiscais.some(n => n.status === "autorizada" && n.ambiente === nfAmb()));
+    N.pulos = numerosPulados(notas, ant.flatMap(r => r.data || []));
+    const aut = notas.filter(n => n.status === "autorizada"), canc = notas.filter(n => n.status === "cancelada"), soma = L => L.reduce((s, n) => s + Number(n.valor || 0), 0);
+    $("#nKpi").innerHTML = [["Notas autorizadas", brl(soma(aut)), `${aut.length} nota(s)`], ["Notas canceladas", canc.length, brl(soma(canc))], ["Vendas sem nota", N.semNota.length, N.semNota.length ? "precisam de nota" : "tudo certo"]]
+      .map(([a, b, c]) => `<div class="card kpi"><div class="lbl">${a}</div><div class="v num">${b}</div><div class="muted">${c}</div></div>`).join("");
+    $("#nAvisos").innerHTML = (N.semNota.length ? `<details class="card"><summary style="cursor:pointer;font-weight:600">${N.semNota.length} venda(s) deste mês sem nota autorizada</summary>
+        <div class="scr" style="margin-top:8px;max-height:300px"><table>${N.semNota.map(v => `<tr><td class="num">Venda ${v.numero}</td><td>${dataHora(v.finalizada_em)}</td><td>${esc(v.cliente_nome || "")}</td><td class="num" style="text-align:right">${brl(v.total)}</td><td style="text-align:right"><button class="btn s" onclick="abrirVendaDaNota('${v.id}','${v.finalizada_em}')">Abrir</button></td></tr>`).join("")}</table></div></details>` : "")
+      + (N.pulos.length ? `<div class="msg"><div><b>Números pulados:</b> ${esc(N.pulos.join(" · "))}. Mostre ao contador: número pulado precisa ser inutilizado na SEFAZ.</div></div>` : "");
+    $("#nzBtn").disabled = !(aut.length + canc.length); desenharNotas();
+  } catch(e) { if ($("#nLista")) $("#nLista").innerHTML = `<div class="muted">Não consegui carregar: ${esc(e.message)}</div>`; }
+}
+// compara com o último número do mês anterior (mesma série) para achar buracos na sequência
+function numerosPulados(notas, antes){
+  const g = {}; [...antes, ...notas.filter(n => ["autorizada","cancelada","denegada","processando"].includes(n.status))].forEach(n => { if (n.numero) (g[n.modelo + "|" + n.serie] = g[n.modelo + "|" + n.serie] || new Set()).add(Number(n.numero)); });
+  return Object.entries(g).flatMap(([k, s]) => { const [m, serie] = k.split("|"), a = [...s].sort((x, y) => x - y), f = [];
+    for (let i = 1; i < a.length; i++) if (a[i] - a[i - 1] > 1) f.push(a[i] - a[i - 1] === 2 ? `${a[i] - 1}` : `${a[i - 1] + 1} a ${a[i] - 1}`);
+    return f.length ? [`${nomeModelo(m)} série ${serie}: ${f.slice(0, 20).join(", ")}${f.length > 20 ? "…" : ""}`] : []; });
+}
+function desenharNotas(){
+  const N = S.pNotas; if (!N || !N.dados || !$("#nLista")) return;
+  document.querySelectorAll("#painelCont .chip[data-c]").forEach(b => { const on = N[b.dataset.c] === b.dataset.k; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  const q = ptTxt(N.q).trim(), L = N.dados.filter(n => (!N.tipo || String(n.modelo) === N.tipo) && (!N.sit || (N.sit === "problema" ? !["autorizada","cancelada"].includes(n.status) : n.status === N.sit))
+    && (!q || [n.numero, n.vendas && n.vendas.numero].some(x => String(x ?? "") === q) || ptTxt(n.vendas && n.vendas.cliente_nome).includes(q) || (q.replace(/\D/g, "").length > 5 && String(n.chave || "").includes(q.replace(/\D/g, "")))));
+  $("#nLista").innerHTML = L.length ? `<div class="scr"><table><tr><th>Nota</th><th>Data / hora</th><th>Venda / cliente</th><th>Situação</th><th style="text-align:right">Valor</th><th></th></tr>
+    ${L.slice(0, 300).map(n => `<tr><td style="white-space:nowrap"><b>${nomeModelo(n.modelo)}${n.numero ? " " + esc(n.numero) : ""}</b>${n.serie != null ? `<div class="muted" style="font-size:12px">série ${esc(n.serie)}</div>` : ""}</td><td>${dataHora(n.criado_em)}</td>
+      <td>${n.vendas ? `Venda ${n.vendas.numero}<div class="muted" style="font-size:12px">${esc(n.vendas.cliente_nome || "")}</div>` : `<span class="muted">Teste avulso</span>`}</td>
+      <td>${tagNota(n.status)}${!["autorizada","cancelada"].includes(n.status) ? `<div style="font-size:12px;max-width:280px">${esc(n.mensagem_sefaz || "")}</div>` : n.motivo_cancelamento ? `<div class="muted" style="font-size:12px">${esc(n.motivo_cancelamento)}</div>` : ""}</td>
+      <td class="num" style="text-align:right;font-weight:600${n.status === "autorizada" ? "" : ";color:#6B7785"}">${brl(n.valor)}</td>
+      <td style="text-align:right;white-space:nowrap">${["autorizada","cancelada"].includes(n.status) ? `<button class="btn s" onclick="baixarXmlNota('${n.id}',this)">⬇ XML</button> ` : ""}${n.status === "autorizada" ? `<button class="btn s" onclick="consultarNota('${n.id}','${nomeModelo(n.modelo)} nº ${Number(n.numero)}')">🖨 Imprimir</button> ` : ""}${n.venda_id && n.vendas ? `<button class="btn s" onclick="abrirVendaDaNota('${n.venda_id}','${n.criado_em}')">Ver venda</button>` : ""}</td></tr>`).join("")}</table></div>
+    ${L.length > 300 ? `<div class="muted">Mostrando 300 de ${L.length}. Use a busca ou os filtros.</div>` : ""}` : `<div class="muted">Nenhuma nota ${N.q || N.tipo || N.sit ? "com esse filtro" : "neste mês"}.</div>`;
+}
+async function abrirVendaDaNota(id, quando){
+  const { data } = await sb.from("vendas").select("finalizada_em").eq("id", id).maybeSingle(), d = iso(new Date((data && data.finalizada_em) || quando));
+  S.pVendas = { filtro: "periodo", de: d, ate: d, sel: id }; S.painelAba = "vendas"; telaPainel();
+}
+function baixarArquivo(blob, nome){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+async function xmlCancelamento(id){ const { data, error } = await sb.functions.invoke("nota-xml-cancelamento", { body: { id } }); return !error && data && data.xml || null; }
+const XML_COLS = "id,modelo,status,chave,xml:resposta->>Base64Xml,canc:cancelamento->>Base64Xml";
+// completa o que faltar: nota sem XML é consultada no emissor; cancelamento sem XML é buscado à parte
+async function completarXml(n){
+  if (!n.xml && n.status === "autorizada") { try { await nfServidor({ acao: "consultar", id: n.id }); const { data } = await sb.from("notas_fiscais").select(XML_COLS).eq("id", n.id).single(); if (data) n.xml = data.xml; } catch(e){} }
+  if (n.status === "cancelada" && !n.canc) n.canc = await xmlCancelamento(n.id);
+  return n;
+}
+async function baixarXmlNota(id, bt){
+  if (bt) bt.disabled = true;
+  try {
+    const { data, error } = await sb.from("notas_fiscais").select(XML_COLS).eq("id", id).single(); if (error) throw new Error(error.message);
+    const n = await completarXml(data), tipo = { type: "application/xml" };
+    if (!n.xml) return toast("O XML desta nota não está disponível agora. Tente de novo mais tarde.");
+    baixarArquivo(new Blob([nfBytes(n.xml)], tipo), `${n.chave}-nota.xml`);
+    if (n.status === "cancelada") { if (n.canc) setTimeout(() => baixarArquivo(new Blob([nfBytes(n.canc)], tipo), `${n.chave}-cancelamento.xml`), 400); else toast("Baixei a nota. O XML do cancelamento ainda não está disponível."); }
+  } catch(e) { toast("Não foi possível baixar: " + e.message); } finally { if (bt) bt.disabled = false; }
+}
+async function baixarXmlMes(){
+  const N = S.pNotas, bt = $("#nzBtn"), txt = bt.textContent, mes = N.mes, lista = (N.dados || []).filter(n => ["autorizada","cancelada"].includes(n.status)), diz = t => { if (bt.isConnected) bt.textContent = t; };
+  bt.disabled = true; diz("Preparando…");
+  try {
+    if (!window.JSZip) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("sem internet para montar o .zip")); document.head.appendChild(sc); });
+    const z = new JSZip(), falta = [], ids = lista.map(n => n.id), porId = {};
+    for (let i = 0; i < ids.length; i += 100) { diz(`Lendo ${Math.min(i + 100, ids.length)} de ${ids.length}…`);
+      const { data, error } = await sb.from("notas_fiscais").select(XML_COLS).in("id", ids.slice(i, i + 100)); if (error) throw new Error(error.message); data.forEach(n => porId[n.id] = n); }
+    for (const n of lista) {
+      const x = porId[n.id]; if (!x) { falta.push(`${nomeModelo(n.modelo)} ${n.numero}: nota`); continue; }
+      if (!x.xml || (x.status === "cancelada" && !x.canc)) { diz("Buscando XML que falta…"); await completarXml(x); }
+      const pasta = (Number(x.modelo) === 55 ? "NF-e" : "NFC-e") + (n.status === "cancelada" ? "/canceladas/" : "/autorizadas/");
+      if (x.xml) z.file(pasta + n.chave + "-nota.xml", nfBytes(x.xml)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML da nota`);
+      if (n.status === "cancelada") { if (x.canc) z.file(pasta + n.chave + "-cancelamento.xml", nfBytes(x.canc)); else falta.push(`${nomeModelo(n.modelo)} ${n.numero}: XML do cancelamento`); }
+    }
+    const teste = nfAmb() === "homologacao", aut = lista.filter(n => n.status === "autorizada"), soma = aut.reduce((s, n) => s + Math.round(Number(n.valor || 0) * 100), 0) / 100;
+    // texto que começa com = + - @ viraria fórmula no Excel
+    const cel = v => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+    const csv = [["Tipo","Serie","Numero","Data","Situacao","Valor","Venda","Cliente","Chave","Protocolo","Cancelada em","Motivo"], ...[...lista].reverse().map(n => [nomeModelo(n.modelo), n.serie, n.numero, new Date(n.criado_em).toLocaleString("pt-BR"), n.status === "autorizada" ? "Autorizada" : "Cancelada",
+      Number(n.valor || 0).toFixed(2).replace(".", ","), n.vendas ? n.vendas.numero : "", n.vendas ? n.vendas.cliente_nome : "", "chave " + n.chave, "prot " + (n.protocolo || ""), n.cancelada_em ? new Date(n.cancelada_em).toLocaleString("pt-BR") : "", n.motivo_cancelamento || ""])].map(l => l.map(cel).join(";")).join("\r\n");
+    z.file("resumo.csv", "\ufeff" + csv);
+    z.file("LEIA-ME.txt", ["\ufeff" + (teste ? "NOTAS DE TESTE, SEM VALOR FISCAL. NÃO LANÇAR NA CONTABILIDADE.\r\n" : ""), `${S.config.razao_social || ""} · CNPJ ${fmtDoc(S.config.cnpj || "")}`, `Notas emitidas pelo sistema da loja em ${mesNome(mes)}.`, "",
+      `Autorizadas: ${aut.length} (${brl(soma)})`, `Canceladas: ${lista.length - aut.length}`, `Números pulados: ${N.pulos.length ? N.pulos.join(" · ") : "nenhum"}`, `Vendas sem nota autorizada: ${N.semNota.length}`, "",
+      "Só entram as notas emitidas por este sistema. Notas de outro emissor não estão aqui.", falta.length ? "\r\nFALTOU NESTE ARQUIVO:\r\n" + falta.join("\r\n") : ""].join("\r\n"));
+    diz("Compactando…");
+    baixarArquivo(await z.generateAsync({ type: "blob", compression: "DEFLATE" }), `notas_${mes}_${soDig(S.config.cnpj || "")}${teste ? "_TESTE" : ""}.zip`);
+    if (falta.length) aviso(`Arquivo baixado, mas faltou: ${falta.slice(0, 5).join("; ")}${falta.length > 5 ? "…" : ""}. Tente de novo mais tarde antes de mandar ao contador.`); else toast(`${lista.length} nota(s) no arquivo.`);
+  } catch(e) { aviso("Não foi possível montar o arquivo: " + e.message); } finally { if (bt.isConnected) { bt.disabled = false; bt.textContent = txt; } }
+}
+
 async function caixasAnteriores(){
   const { data: hist } = await sb.from("caixas").select("*").eq("status", "fechado").order("aberto_em", { ascending: false }).limit(60);
   $("#painelCont").innerHTML = `<div class="card"><div style="font-weight:600;margin-bottom:8px">Caixas anteriores</div>
@@ -2396,8 +2510,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 37;
+const VERSAO = 38;
 const VERSOES = [
+  [38, "01/01/2027", "Nova aba Painel › Notas fiscais: notas do mês com filtros e busca, vendas que ficaram sem nota, números pulados e um arquivo .zip com todos os XML do mês (notas e cancelamentos) e um resumo para o contador."],
   [37, "01/01/2027", "Ao finalizar a venda, a nota (NFC-e ou NF-e) é emitida na hora e abre para imprimir, ainda em ambiente de teste. Em Painel › Vendas: emitir a nota que faltou, imprimir de novo, consultar, cancelar a nota e cancelar a venda."],
   [36, "01/01/2027", "Teste da Brasil NFe: as notas de teste não dependem mais da consulta dos dados da empresa, e a tela mostra o CNPJ que saiu na nota."],
   [35, "01/01/2027", "Primeira ligação com a Brasil NFe, só em ambiente de teste: na tela de dados fiscais, botões para testar a ligação e enviar NF-e e NFC-e de teste, sem valor fiscal."],
