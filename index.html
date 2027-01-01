@@ -600,6 +600,9 @@ function maiusculas(el){
   });
 }
 let buscaSeq = 0;
+// marcas em ordem alfabética, depois o código; desativadas sempre no fim da lista
+const COLM = new Intl.Collator("pt", { sensitivity: "base", numeric: true });
+const ordMarca = (a, b) => (a.ativo === false) - (b.ativo === false) || COLM.compare(a.marca || "", b.marca || "") || COLM.compare(a.codigo || "", b.codigo || "");
 const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_prateleira,estoque_excesso,vende,ativo,ordem,observacao";
 const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,sem_cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
 async function carregarLista(ids){
@@ -607,7 +610,7 @@ async function carregarLista(ids){
   const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
   const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
   const lista = ids.map(id => por[id]).filter(Boolean);
-  lista.forEach(it => { it.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999)); itensCache[it.id] = it; });
+  lista.forEach(it => { it.item_marcas.sort(ordMarca); itensCache[it.id] = it; });
   // ativos primeiro; depois "desativado em estoque"; por último os desativados
   const peso = it => it.ativo ? 0 : it.desativado_em_estoque ? 1 : 2;
   return lista.map((it, i) => [it, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(x => x[0]);
@@ -939,9 +942,9 @@ function renderCat(){
 }
 async function abrirCatItem(id){
   if (CAT.aberto && CAT.aberto.id === id) { CAT.aberto = null; renderCat(); return; }
-  const { data } = await sb.from("itens").select("id,titulo,referencia,observacoes,item_marcas(marca,codigo,gtin,vende,ordem,observacao),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
+  const { data } = await sb.from("itens").select("id,titulo,referencia,observacoes,item_marcas(marca,codigo,gtin,vende,ativo,ordem,observacao),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
   if (!data) return;
-  data.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999)); data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0)); data.item_fotos.sort((a,b) => a.ordem - b.ordem);
+  data.item_marcas.sort(ordMarca); data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0)); data.item_fotos.sort((a,b) => a.ordem - b.ordem);
   const rel = await sb.from("itens_relacionados").select("a,b").or(`a.eq.${id},b.eq.${id}`);
   const outros = (rel.data || []).map(r => r.a === id ? r.b : r.a);
   data.relacionados = outros.length ? ((await sb.from("itens").select("id,titulo,referencia").in("id", outros)).data || []) : [];
@@ -981,7 +984,7 @@ function detalheCat(it){
 async function abrirItem(id){
   const { data, error } = await sb.from("itens").select("*,item_marcas(*),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
   if (error) { toast("Erro ao abrir o item: " + error.message); return; }
-  data.item_marcas.sort((a,b) => (a.ordem ?? 999) - (b.ordem ?? 999));
+  data.item_marcas.sort(ordMarca);
   data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
   data.item_fotos.sort((a,b) => a.ordem - b.ordem);
   const rel = await sb.from("itens_relacionados").select("a,b").or(`a.eq.${id},b.eq.${id}`);
@@ -1059,7 +1062,7 @@ async function salvarMarca(id, campo, v){
     S.venda.itens.filter(l => l.marca_id === id).forEach(l => l.preco = val); salvarVenda(); renderLinhas(); renderLateral();
   }
   toast(campo === "ativo" ? (val ? "Marca ativada na venda." : "Marca desativada da venda.") : "Salvo.");
-  if (campo === "ativo") renderItem();
+  if (campo === "ativo") { S.item.item_marcas.sort(ordMarca); if (c) c.item_marcas.sort(ordMarca); renderItem(); }
 }
 
 function formFiscal(it){
@@ -1851,7 +1854,7 @@ async function etqMostrar(ids, q){
   S.etqItens = S.etqItens || {};
   const nq = norm(q || "");
   $("#etqRes").innerHTML = ids.map(id => por[id]).filter(Boolean).map(it => { S.etqItens[it.id] = it;
-    const ms = [...it.item_marcas].sort((a, b) => (a.ordem ?? 999) - (b.ordem ?? 999));
+    const ms = [...it.item_marcas].sort(ordMarca);
     return `<div class="etq-it"><div style="font-weight:600;font-size:14px">${esc(it.titulo)}</div><div class="muted" style="font-size:12px">ID ${esc(it.catalogo_id)}${it.referencia ? " · " + esc(it.referencia) : ""}</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${ms.map(m => `<button class="btn s ${nq && m.codigo_norm === nq ? "achou" : ""}" style="${m.ativo ? "" : "opacity:.55"}" title="${esc(m.codigo_interno || "")}" onclick="etqAdd('${it.id}','${m.id}')">${esc(m.marca)} · ${esc(m.codigo || "s/ código")}</button>`).join("")}</div></div>`; }).join("");
 }
@@ -2254,8 +2257,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 33;
+const VERSAO = 34;
 const VERSOES = [
+  [34, "31/12/2026", "Marcas em ordem alfabética e, dentro da marca, os códigos em ordem. Marca/código desativado vai para o fim da lista. Vale na ficha do item, na busca da venda, no catálogo e nas etiquetas."],
   [33, "31/12/2026", "Correções fiscais: CEST exigido sempre que o NCM tem CEST; cliente com CNPJ sai em NF-e; CPF na nota (obrigatório a partir de R$ 10.000); NF-e confere o endereço e grava o código do município (o CEP preenche sozinho); CFOP automático (venda de balcão = 5102); rótulos do regime IBS/CBS corrigidos."],
   [32, "30/12/2026", "Campos de busca (título, código e EAN) sempre em MAIÚSCULA. Item apagado no catálogo some das buscas do sistema na próxima atualização (não é apagado do banco; vendas e orçamentos antigos continuam). Se voltar no catálogo, volta no sistema."],
   [31, "30/12/2026", "Busca por título igual ao catálogo: busca a cada letra, lista de tipos de peça com a quantidade (setas + Enter para escolher) e botão de título GERAL/DETALHADO dentro do campo."],
