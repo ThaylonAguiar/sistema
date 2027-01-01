@@ -256,7 +256,7 @@ tr.pf-aberto td{background:#F7F9FB}
   <div class="topo-cel"><button id="btnMenu" aria-label="Abrir menu">☰ Menu</button><b>Menor Preço Auto Peças</b></div>
   <div class="app">
     <nav class="menu" id="menu" aria-label="Menu principal">
-      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b><div id="versaoApp"></div><div id="versaoNova"></div><div id="avisoCatalogo"></div></div>
+      <div class="logo"><small>SISTEMA DA LOJA</small><b>Menor Preço<br>Auto Peças</b><div id="versaoApp"></div><div id="statusLocal" style="font-size:12px;color:#9FB3C6;margin-top:3px"></div><div id="versaoNova"></div><div id="avisoCatalogo"></div></div>
       <div id="navItens"></div>
       <div class="rodape"><span id="quem"></span><br><span id="perfil"></span><br><button id="btnSair">Sair</button></div>
     </nav>
@@ -277,7 +277,7 @@ tr.pf-aberto td{background:#F7F9FB}
   <div id="lbConta" class="lb-conta"></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="lib/supabase.js?v=2.121.0"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 /* ============================== CONFIG ============================== */
@@ -285,7 +285,7 @@ const SUPABASE_URL = "https://azuqmavikxrtjhyddilw.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eMH2j-7TKxIe2iZzn6_0rA_pO6FR5xC"; // chave pública: os dados são protegidos pelas regras do banco
 const GOOGLE_CLIENT_ID = "444474985654-9027j7r4p5j0dfk8pngmk2jjujtpm7rp.apps.googleusercontent.com"; // o mesmo do catálogo (fotos no Drive)
 
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: (u, o) => fetchVigia(u, o) } });
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl = v => Number(v || 0).toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
@@ -320,8 +320,14 @@ const TITULOS = {painel:"Painel",venda:"Venda e emissão de nota",caixa:"Caixa",
 
 /* ============================== LOGIN ============================== */
 async function iniciar(){
-  const { data:{ session } } = await sb.auth.getSession();
+  if (!LOC.mapa.size) await locCarregar();
+  if (navigator.onLine === false && entrarSemInternet()) return;
+  const r = await Promise.race([sb.auth.getSession(), new Promise(ok => setTimeout(() => ok(null), 6000))]);
+  if (!r && entrarSemInternet()) return;   // 6 s sem resposta: abre com o que está guardado
+  const { data:{ session }, error } = r || await sb.auth.getSession();
+  if (!session && error && semRede(error) && entrarSemInternet()) return;   // conectado ao Wi-Fi, mas sem internet
   await aoLogar(session);
+  if (S.ouvindo) return; S.ouvindo = true;
   sb.auth.onAuthStateChange((ev, s) => { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT") aoLogar(s); });
 }
 async function aoLogar(session){
@@ -333,8 +339,13 @@ async function aoLogar(session){
     sb.from("perfis").select("*").eq("usuario_id", session.user.id).maybeSingle(),
     sb.from("config").select("*").single(), sb.rpc("cest_prefixos").then(r => { S.cestPref = Array.isArray(r.data) ? r.data : []; })
   ]);
-  S.perfil = p.data; S.config = c.data || {}; aplicarPrefs();
-  await carregarCaixa(); atualizarStatusCaixa();
+  if ((p.error || c.error) && semRede(p.error || c.error) && entrarSemInternet()) return;
+  S.semLogin = false; S.perfil = p.data; S.config = c.data || {};
+  await carregarCaixa(); sessSalvar(); abrirApp(); locSinc();
+}
+function abrirApp(){
+  internetMudou();
+  aplicarPrefs(); atualizarStatusCaixa(); locStatus();
   $("#quem").textContent = (S.perfil && S.perfil.nome) || S.email;
   $("#perfil").textContent = "Perfil: " + (S.perfil ? (S.perfil.papel === "gerente" ? "Gerente" : "Vendedor") : "sem perfil");
   ir(S.tela);
@@ -344,7 +355,7 @@ $("#formLogin").addEventListener("submit", async e => {
   const { error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#senha").value });
   $("#msgLogin").textContent = error ? "E-mail ou senha incorretos." : "";
 });
-$("#btnSair").onclick = () => sb.auth.signOut();
+$("#btnSair").onclick = () => { try { localStorage.removeItem(SESS); } catch(e){} if (S.semLogin) location.reload(); else sb.auth.signOut(); };
 $("#btnMenu").onclick = () => $("#menu").classList.toggle("aberto");
 const gerente = () => S.perfil && S.perfil.papel === "gerente";
 
@@ -673,10 +684,10 @@ function desenharPendencias(){
 }
 function abrirPendencias(){ S.painelAba = gerente() ? "notas" : "vendas"; if (gerente()) { S.pNotas = { mes: mesAtual(), tipo: "", sit: "", q: "" }; S.abrirSemNota = true; } ir("painel"); }
 function internetMudou(){
-  let b = $("#semNet"); const fora = navigator.onLine === false;
+  let b = $("#semNet"); const fora = navigator.onLine === false || !!S.semLogin;
   if (!fora) { if (b) { b.remove(); toast("A internet voltou."); vigiarNotas(); } return; }
   if (!b) { b = document.createElement("div"); b.id = "semNet"; b.setAttribute("role", "alert"); b.style.cssText = "position:sticky;top:0;z-index:40;background:#8E2323;color:#fff;padding:12px 16px;font-size:15px;line-height:1.4";
-    b.innerHTML = "<b>Sem internet.</b> Não feche esta tela: a venda está guardada. Ligue o roteador do celular, conecte o PC nele e continue."; document.body.prepend(b); }
+    b.innerHTML = "<b>Sem internet.</b> A pesquisa de peças continua funcionando e a venda fica guardada na tela. Para finalizar e emitir, conecte o PC (pode ser pelo celular)."; document.body.prepend(b); }
 }
 addEventListener("online", internetMudou); addEventListener("offline", internetMudou);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) vigiarNotas(); });
@@ -895,6 +906,159 @@ function maiusculas(el){
   });
 }
 let buscaSeq = 0;
+/* ============================== CÓPIA DAS PEÇAS NO APARELHO ==============================
+   Todas as peças ficam guardadas no navegador (IndexedDB) e na memória. A pesquisa usa essa cópia, com ou sem internet.
+   O banco na internet continua sendo o oficial: a cópia só recebe o que mudou (cada item tem o horário da última mudança).
+   Item compacto: 0 id,1 catalogo_id,2 titulo,3 referencia,4 grupo,5 subgrupo,6 obs,7 marcadores,8 ncm,9 cest,10 csosn,11 cfop,12 grupo_itens_id,13 nome do grupo,
+   14 marcas [id,marca,codigo,gtin,preco,prateleira,excesso,marcadores,ordem,obs,codigo_interno,outros eans],15 aplicações,16 fotos,17 relacionados,18 mudou_em */
+const LOC_V = 1, LOC = { ok: false, mapa: new Map(), cursor: null, sinc: null, sujo: false, timer: null, pct: null, em: null, erro: null };
+const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+const pesoIt = r => r[7] & 1 ? 0 : r[7] & 2 ? 1 : 2;
+function locIndice(r){ return { r, t: semAc(r[2]), u: String(r[2] || "").toUpperCase(), n: norm(r[3]), p: pesoIt(r), rem: !!(r[7] & 16), c: r[14].map(m => norm(m[2])) }; }
+let locBanco = null;
+function locDb(){
+  if (!locBanco) locBanco = new Promise((ok, no) => { const q = indexedDB.open("sistema_loja", 1);
+    q.onupgradeneeded = () => { q.result.createObjectStore("itens"); q.result.createObjectStore("meta"); }; q.onsuccess = () => ok(q.result); q.onerror = () => { locBanco = null; no(q.error); }; });
+  return locBanco;
+}
+const locReq = q => new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+// peças e ponto de parada gravados juntos: se fechar no meio, continua de onde parou
+async function locGravar(itens, apagar, limpar){
+  const db = await locDb(), tx = db.transaction(["itens", "meta"], "readwrite"), s = tx.objectStore("itens");
+  if (limpar) s.clear(); itens.forEach(r => s.put(r, r[0])); (apagar || []).forEach(id => s.delete(id));
+  tx.objectStore("meta").put({ v: LOC_V, cursor: LOC.cursor, completo: LOC.ok, em: LOC.em }, "estado");
+  return new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error || new Error("sem espaço no aparelho")); });
+}
+async function locCarregar(){
+  try {
+    const db = await locDb(), tx = db.transaction(["itens", "meta"]), [st, L] = await Promise.all([locReq(tx.objectStore("meta").get("estado")), locReq(tx.objectStore("itens").getAll())]);
+    if (!st || st.v !== LOC_V) return;
+    L.forEach(r => LOC.mapa.set(r[0], locIndice(r))); LOC.cursor = st.cursor; LOC.ok = !!st.completo && L.length > 0; LOC.em = st.em;
+  } catch(e) { LOC.erro = e.message; }
+  locStatus();
+}
+const locMicros = t => { const m = /^(.+?)(?:\.(\d+))?([+-]\d\d:\d\d|Z)$/.exec(t); return BigInt(Date.parse(m[1] + m[3])) * 1000n + BigInt((m[2] || "").padEnd(6, "0")); };
+function locAplicar(L){
+  L.forEach(r => { LOC.mapa.set(r[0], locIndice(r)); const c = itensCache[r[0]]; if (c) Object.assign(c, locItem(r)); });   // o que está na tela se atualiza
+  if (L.length) { TIT.lista = null; TIT.tipos = {}; CAT.grupos = null; }
+}
+async function locRpc(nome, p){ const { data, error } = await sb.rpc(nome, p); if (error) throw error; return data; }
+function locSinc(){
+  if (LOC.sinc) return LOC.sinc;
+  if (navigator.onLine === false || !S.perfil || S.semLogin) return Promise.resolve(false);
+  LOC.sinc = (async () => {
+    LOC.sujo = false; let conf = null, tot = 0;
+    try {
+      if (!LOC.ok) conf = await locRpc("copia_confere");
+      for (;;) {
+        const L = await locRpc("copia_itens", { p_desde: LOC.cursor ? LOC.cursor[0] : "-infinity", p_id: LOC.cursor ? LOC.cursor[1] : "00000000-0000-0000-0000-000000000000", p_limite: 500 });
+        if (L.length) { const u = L[L.length - 1]; LOC.cursor = [u[18], u[0]]; locAplicar(L); tot += L.length; await locGravar(L); }
+        if (conf) { LOC.pct = Math.min(99, Math.floor(LOC.mapa.size / Math.max(1, conf.n) * 100)); locStatus(); }
+        if (L.length < 500) break;
+      }
+      // confere de vez em quando: pega item apagado ou mudança que tenha escapado
+      if (!LOC.ok || tot || !LOC.conferido || Date.now() - LOC.conferido > 18e5) {
+        const c = await locRpc("copia_confere"); let soma = 0n; LOC.mapa.forEach(x => soma += locMicros(x.r[18]));
+        if (c.n !== LOC.mapa.size || String(soma) !== c.soma) {
+          const lista = new Map(await locRpc("copia_confere", { p_lista: true })), apagar = [...LOC.mapa.keys()].filter(id => !lista.has(id)), pegar = [...lista].filter(([id, t]) => { const x = LOC.mapa.get(id); return !x || x.r[18] !== t; }).map(x => x[0]);
+          apagar.forEach(id => LOC.mapa.delete(id)); if (apagar.length) { TIT.lista = null; TIT.tipos = {}; await locGravar([], apagar); }
+          for (let i = 0; i < pegar.length; i += 500) { const L = await locRpc("copia_itens", { p_ids: pegar.slice(i, i + 500) }); locAplicar(L); await locGravar(L); }
+        }
+        LOC.conferido = Date.now();
+      }
+      LOC.ok = true; LOC.pct = null; LOC.erro = null; LOC.em = new Date().toISOString(); await locGravar([]);
+      return true;
+    } catch(e) { LOC.erro = semRede(e) ? null : (e.message || String(e)); LOC.sujo = true; return false; }
+    finally { LOC.sinc = null; locStatus(); }
+  })();
+  return LOC.sinc;
+}
+// depois de qualquer gravação em peça, busca o que mudou
+function locSujou(){ LOC.sujo = true; clearTimeout(LOC.timer); LOC.timer = setTimeout(locSinc, 700); }
+async function fetchVigia(u, o){
+  const r = await fetch(u, o);
+  if (r.ok && o && !/^(GET|HEAD|OPTIONS)$/i.test(o.method || "GET") && /\/rest\/v1\/(itens|item_marcas|aplicacoes|item_fotos|item_marca_eans|itens_relacionados|rpc\/(finalizar_venda|cancelar_venda|sinc_|aplicar_perfis))/.test(String(u && u.url || u))) locSujou();
+  return r;
+}
+// a cópia serve para pesquisar? se acabou de gravar algo, espera trazer a mudança (no máximo 4 s)
+async function locPronto(){
+  if (!LOC.ok) return false;
+  if (LOC.sujo && navigator.onLine !== false && !S.semLogin) { clearTimeout(LOC.timer); await Promise.race([locSinc(), new Promise(r => setTimeout(r, 4000))]); }
+  return true;
+}
+function locStatus(){
+  const e = $("#statusLocal"); if (!e) return;
+  e.textContent = LOC.erro ? "⚠ Cópia das peças parada: " + LOC.erro : LOC.ok ? `✔ ${LOC.mapa.size.toLocaleString("pt-BR")} peças neste aparelho` : LOC.pct != null ? `Guardando as peças… ${LOC.pct}%` : "";
+  e.title = LOC.em ? "Conferido em " + dataHora(LOC.em) + ". A pesquisa funciona sem internet." : "";
+}
+/* ---- o item no mesmo formato que o banco devolve ---- */
+const locMarca = (m, itemId) => ({ id: m[0], item_id: itemId, marca: m[1], codigo: m[2], codigo_norm: norm(m[2]), gtin: m[3], preco_venda: m[4], estoque_prateleira: m[5], estoque_excesso: m[6], vende: !!(m[7] & 1), ativo: !!(m[7] & 2), ordem: m[8], observacao: m[9], codigo_interno: m[10] });
+const locItem = r => ({ id: r[0], catalogo_id: r[1], titulo: r[2], referencia: r[3], grupo: r[4], subgrupo: r[5], observacoes: r[6], ativo: !!(r[7] & 1), desativado_em_estoque: !!(r[7] & 2), controla_estoque: !!(r[7] & 4), sem_cest: !!(r[7] & 8), fiscal_proprio: !!(r[7] & 32),
+  ncm: r[8], cest: r[9], csosn: r[10], cfop_estadual: r[11], grupo_itens_id: r[12], grupos_itens: r[13] ? { nome: r[13] } : null, item_marcas: r[14].map(m => locMarca(m, r[0])).sort(ordMarca), item_fotos: r[16].map((d, i) => ({ drive_id: d, ordem: i })) });
+function locItemCompleto(id){
+  const x = LOC.mapa.get(id); if (!x) return null; const r = x.r;
+  return { ...locItem(r), aplicacoes: r[15].map((a, i) => ({ montadora: a[0], modelo: a[1], ano_ini: a[2], ano_fim: a[3], obs: a[4], ordem: i })),
+    relacionados: r[17].map(k => LOC.mapa.get(k)).filter(Boolean).map(y => ({ id: y.r[0], titulo: y.r[2], referencia: y.r[3] })) };
+}
+/* ---- as mesmas buscas do banco, com as mesmas regras ---- */
+const locOrd = (a, b) => COLM.compare(a.r[2] || "", b.r[2] || "");
+const anoNum = v => /^\d{4}$/.test(v || "") ? +v : /^\d{2}$/.test(v || "") ? (+v <= 30 ? 2000 : 1900) + +v : null;
+const LOCBUSCA = {
+  buscar_codigo({ p_q, p_limite = 40 }){
+    const q = norm(p_q); if (!q) return []; const H = [];
+    LOC.mapa.forEach(x => { if (x.rem) return; let k = x.n === q ? 1 : q.length >= 2 && x.n.startsWith(q) ? 2 : 9;
+      if (k > 1) for (const c of x.c) { if (!c) continue; if (c === q) { k = 1; break; } if (k > 2 && q.length >= 2 && c.startsWith(q)) k = 2; else if (k > 3 && q.length >= 4 && c.includes(q)) k = 3; }
+      if (k < 9) H.push([x, k]); });
+    return H.sort((a, b) => a[1] - b[1] || locOrd(a[0], b[0])).slice(0, p_limite).map(([x, k]) => ({ item_id: x.r[0], rank: k }));
+  },
+  buscar_titulo({ p_q, p_limite = 60 }){
+    const ws = semAc(String(p_q || "").trim()).split(/\s+/).filter(Boolean); if (!ws.length) return []; const H = [];
+    LOC.mapa.forEach(x => { if (!x.rem && ws.every(w => x.t.includes(w))) H.push(x); });
+    return H.sort((a, b) => a.p - b.p || b.t.startsWith(ws[0]) - a.t.startsWith(ws[0]) || locOrd(a, b)).slice(0, p_limite).map(x => ({ item_id: x.r[0] }));
+  },
+  marcas_do_ean({ p_ean }){
+    const H = []; if (!p_ean) return H;
+    LOC.mapa.forEach(x => { if (!x.rem) x.r[14].forEach(m => { if (m[3] === p_ean || (m[11] && m[11].includes(p_ean))) H.push({ id: m[0], item_id: x.r[0], ativo: !!(m[7] & 2), vende: !!(m[7] & 1) }); }); });
+    return H;
+  },
+  buscar_catalogo(p){
+    const ws = s => String(s || "").trim().toUpperCase().split(/\s+/).filter(Boolean), T = ws(p.p_titulo), A = ws(p.p_aplicacao), cod = norm(p.p_codigo), ref = norm(p.p_ref), refId = String(p.p_ref || "").trim(), ean = soDig(p.p_ean), ano = p.p_ano ?? null, H = [];
+    LOC.mapa.forEach(x => { const r = x.r;
+      if (!!(r[7] & 1) === !!p.p_desativados || !T.every(w => x.u.includes(w)) || (refId && r[1] !== refId && !x.n.includes(ref)) || (p.p_grupo && r[4] !== p.p_grupo) || (p.p_subgrupo && r[5] !== p.p_subgrupo)) return;
+      if (String(p.p_codigo || "") && !r[14].some((m, i) => m[2] != null && x.c[i].includes(cod))) return;
+      if (String(p.p_ean || "") && !r[14].some(m => m[3] && m[3].includes(ean))) return;
+      if ((A.length || ano !== null) && !r[15].some(a => { const t = `${a[0]} ${a[1]} ${a[4] || ""}`.toUpperCase(); return A.every(w => t.includes(w)) && (ano === null || ((anoNum(a[2]) ?? 0) <= ano && (anoNum(a[3]) ?? 9999) >= ano)); })) return;
+      H.push(x); });
+    H.sort(p.p_ordem === "referencia" ? (a, b) => COLM.compare(a.r[3] || "", b.r[3] || "") || locOrd(a, b) : locOrd);
+    return H.slice(0, p.p_limite || 300).map(x => ({ item_id: x.r[0], total: H.length }));
+  },
+  catalogo_grupos(){
+    const g = new Map(); LOC.mapa.forEach(x => { if (x.r[4] == null) return; const k = x.r[4] + "\u0001" + (x.r[5] ?? ""); const e = g.get(k); if (e) e.n++; else g.set(k, { grupo: x.r[4], subgrupo: x.r[5], n: 1 }); });
+    return [...g.values()].sort((a, b) => COLM.compare(a.grupo, b.grupo) || COLM.compare(a.subgrupo || "", b.subgrupo || ""));
+  }
+};
+// pesquisa na cópia quando ela existe; senão (primeiro uso), no banco
+async function buscaPecas(nome, p = {}){ return await locPronto() ? { data: LOCBUSCA[nome](p), error: null } : sb.rpc(nome, p); }
+function locMarcaPorInterno(ci){ for (const x of LOC.mapa.values()) { const m = x.r[14].find(y => y[10] === ci); if (m) return { id: m[0], item_id: x.r[0], codigo: m[2], vende: !!(m[7] & 1) }; } return null; }
+setInterval(async () => {
+  if (document.hidden) return; if (!S.semLogin) return locSinc();
+  // aberto sem internet: só tenta entrar de verdade quando o servidor responder
+  try { const r = await fetch(SUPABASE_URL + "/auth/v1/health", { headers: { apikey: SUPABASE_KEY } }); if (r.ok) iniciar(); } catch(e){}
+}, 60000);
+addEventListener("online", () => { if (S.semLogin) iniciar(); else locSinc(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) locSinc(); });
+
+/* ---- abrir o sistema sem internet: usa os dados da última entrada neste aparelho ---- */
+const SESS = "sis_sessao";
+const sessSalvar = () => { try { localStorage.setItem(SESS, JSON.stringify({ email: S.email, perfil: S.perfil, config: S.config, cestPref: S.cestPref, caixa: S.caixa || null })); } catch(e){} };
+const sessLer = () => { try { return JSON.parse(localStorage.getItem(SESS) || "null"); } catch(e) { return null; } };
+const temLoginGuardado = () => Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k));
+function entrarSemInternet(){
+  const s = sessLer(); if (!s || !s.perfil || !temLoginGuardado()) return false;
+  Object.assign(S, { semLogin: true, email: s.email, perfil: s.perfil, config: s.config || {}, cestPref: s.cestPref || [], caixa: s.caixa });
+  $("#telaLogin").classList.add("oculto"); $("#telaApp").classList.remove("oculto"); abrirApp(); return true;
+}
+
 // marcas em ordem alfabética, depois o código; desativadas sempre no fim da lista
 const COLM = new Intl.Collator("pt", { sensitivity: "base", numeric: true });
 const ordMarca = (a, b) => (a.ativo === false) - (b.ativo === false) || COLM.compare(a.marca || "", b.marca || "") || COLM.compare(a.codigo || "", b.codigo || "");
@@ -902,7 +1066,7 @@ const MARCAS_SEL = "id,marca,codigo,codigo_norm,gtin,preco_venda,estoque_pratele
 const ITEM_SEL = `id,titulo,referencia,grupo,subgrupo,ativo,desativado_em_estoque,controla_estoque,ncm,cest,sem_cest,csosn,cfop_estadual,item_marcas(${MARCAS_SEL}),item_fotos(drive_id,ordem)`;
 async function carregarLista(ids){
   if (!ids.length) return [];
-  const r = await sb.from("itens").select(ITEM_SEL).in("id", ids);
+  const r = await locPronto() ? { data: ids.map(id => LOC.mapa.get(id)).filter(Boolean).map(x => locItem(x.r)) } : await sb.from("itens").select(ITEM_SEL).in("id", ids);
   if (r.error) throw r.error; // sem isto, a queda de internet parecia "nenhum item"
   const por = Object.fromEntries((r.data || []).map(x => [x.id, x]));
   const lista = ids.map(id => por[id]).filter(Boolean);
@@ -912,7 +1076,7 @@ async function carregarLista(ids){
   return lista.map((it, i) => [it, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(x => x[0]);
 }
 const semRede = e => navigator.onLine === false || /fetch|network|load failed/i.test(e && e.message || "");
-const txtErroBusca = e => semRede(e) ? "Sem internet: a busca precisa de conexão. Conecte o PC (pode ser pelo celular) e busque de novo." : "Erro na busca: " + (e && e.message || e);
+const txtErroBusca = e => semRede(e) ? "Sem internet, e as peças ainda não foram guardadas neste aparelho. Conecte uma vez para guardar." : "Erro na busca: " + (e && e.message || e);
 function erroBusca(e, seq){ if (seq !== buscaSeq) return; const c = $("#contaItens"); if (c) { $("#resultados").innerHTML = ""; c.textContent = txtErroBusca(e); } else toast(txtErroBusca(e)); }
 function novaBusca(tipo, q){ S.busca = { tipo, q, lista: [], abertos: {}, fechados: {}, modo: S.busca.modo }; }
 async function buscarCodigo(q){
@@ -921,7 +1085,7 @@ async function buscarCodigo(q){
   if (norm(q).length < 2) { novaBusca("codigo", q); renderResultados(); return; }
   const seq = ++buscaSeq; novaBusca("codigo", q); const tt = $("#buscaTit"); if (tt) tt.value = "";
   $("#contaItens").textContent = "Buscando…";
-  const { data, error } = await sb.rpc("buscar_codigo", { p_q: q, p_limite: 40 });
+  const { data, error } = await buscaPecas("buscar_codigo", { p_q: q, p_limite: 40 });
   if (seq !== buscaSeq) return;
   if (error) return erroBusca(error, seq);
   let lista; try { lista = await carregarLista(data.map(r => r.item_id)); } catch(e) { return erroBusca(e, seq); }
@@ -942,6 +1106,8 @@ function tipoTitulo(t){
 }
 function carregarTitulos(){
   if (TIT.lista) return Promise.resolve(TIT.lista);
+  if (LOC.ok) { const L = []; LOC.mapa.forEach(x => { if (!x.rem) L.push({ id: x.r[0], t: x.r[2], p: x.p, k: normT(x.r[2]) }); });
+    L.sort((a, b) => COLM.compare(a.t || "", b.t || "")); TIT.lista = L; TIT.tipos = {}; return Promise.resolve(L); }
   if (!TIT.carregando) TIT.carregando = sb.rpc("titulos_itens").then(({ data, error }) => {
     TIT.carregando = null; if (error) throw error;
     TIT.lista = (data || []).map(([id, t, p]) => ({ id, t, p, k: normT(t) })); TIT.tipos = {}; return TIT.lista;
@@ -998,7 +1164,7 @@ async function buscarTitulo(q){
   let ids = casa.slice(0, LIM).map(x => x.id), total = casa.length;
   // palavras no meio do título (ex.: "solução bateria"): completa com a busca por palavras
   if (!TIT.sel && ids.length < LIM && nq.replace(/\s/g, "").length >= 3) {
-    const { data, error } = await sb.rpc("buscar_titulo", { p_q: q, p_limite: LIM });
+    const { data, error } = await buscaPecas("buscar_titulo", { p_q: q, p_limite: LIM });
     if (seq !== buscaSeq) return; if (error) return erroBusca(error, seq);
     const ja = new Set(ids); (data || []).forEach(r => { if (!ja.has(r.item_id) && ids.length < LIM) { ids.push(r.item_id); ja.add(r.item_id); total++; } });
   }
@@ -1009,7 +1175,7 @@ async function buscarTitulo(q){
 }
 async function buscarEan(ean, adicionar){
   const seq = ++buscaSeq;
-  const { data, error } = await sb.rpc("marcas_do_ean", { p_ean: ean });
+  const { data, error } = await buscaPecas("marcas_do_ean", { p_ean: ean });
   if (seq !== buscaSeq) return;
   if (error) return aviso(txtErroBusca(error));
   const ms = (data || []).filter(m => m.vende);
@@ -1165,7 +1331,7 @@ async function atualizarCarrinho(){
 /* ---------- CATÁLOGO (só consulta) ---------- */
 const CAT = { f: { titulo:"", aplicacao:"", ano:"", codigo:"", ref:"", grupo:"", subgrupo:"", ean:"" }, desat: false, ordem: "titulo", agrupar: true, lista: [], total: 0, aberto: null, grupos: null, gAbertos: {} };
 async function abrirCatalogo(){
-  if (!CAT.grupos) { const { data } = await sb.rpc("catalogo_grupos"); CAT.grupos = data || []; }
+  if (!CAT.grupos) { const { data } = await buscaPecas("catalogo_grupos"); CAT.grupos = data || []; }
   const gs = [...new Set(CAT.grupos.map(g => g.grupo))];
   const sub = CAT.grupos.filter(g => !CAT.f.grupo || g.grupo === CAT.f.grupo).map(g => g.subgrupo).filter(Boolean);
   const campo = (k, l, extra="") => `<input class="inp" id="cf_${k}" placeholder="${l}" aria-label="${l}" value="${esc(CAT.f[k])}" ${extra}>`;
@@ -1202,7 +1368,7 @@ async function pesquisarCat(){
   const seq = ++catSeq;
   $("#catConta") && ($("#catConta").textContent = "Buscando…");
   const anoN = Number(soDig(f.ano)); const ano = f.ano ? (f.ano.length === 2 ? (anoN <= 30 ? 2000 + anoN : 1900 + anoN) : anoN) : null;
-  const { data, error } = await sb.rpc("buscar_catalogo", { p_titulo: f.titulo, p_aplicacao: f.aplicacao, p_ano: ano, p_codigo: f.codigo, p_ref: f.ref,
+  const { data, error } = await buscaPecas("buscar_catalogo", { p_titulo: f.titulo, p_aplicacao: f.aplicacao, p_ano: ano, p_codigo: f.codigo, p_ref: f.ref,
     p_grupo: f.grupo, p_subgrupo: f.subgrupo, p_ean: f.ean, p_desativados: CAT.desat, p_ordem: CAT.ordem, p_limite: vazio ? 100 : 300 });
   if (seq !== catSeq) return;
   if (error) { $("#catConta").textContent = "Erro: " + error.message; return; }
@@ -1210,7 +1376,7 @@ async function pesquisarCat(){
   const ids = data.map(r => r.item_id);
   let lista = [];
   if (ids.length) {
-    const r = await sb.from("itens").select("id,titulo,referencia,catalogo_id,grupo,subgrupo,ativo,desativado_em_estoque,grupo_itens_id,grupos_itens(nome)").in("id", ids);
+    const r = LOC.ok ? { data: ids.map(id => LOC.mapa.get(id)).filter(Boolean).map(x => locItem(x.r)) } : await sb.from("itens").select("id,titulo,referencia,catalogo_id,grupo,subgrupo,ativo,desativado_em_estoque,grupo_itens_id,grupos_itens(nome)").in("id", ids);
     const por = Object.fromEntries((r.data || []).map(x => [x.id, x])); lista = ids.map(id => por[id]).filter(Boolean);
   }
   if (seq !== catSeq) return;
@@ -1241,6 +1407,7 @@ function renderCat(){
 }
 async function abrirCatItem(id){
   if (CAT.aberto && CAT.aberto.id === id) { CAT.aberto = null; renderCat(); return; }
+  if (await locPronto()) { const L = locItemCompleto(id); if (L) { L.filtroApl = CAT.f.aplicacao || ""; CAT.aberto = L; renderCat(); return; } }
   const { data } = await sb.from("itens").select("id,titulo,referencia,observacoes,item_marcas(marca,codigo,gtin,vende,ativo,ordem,observacao),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
   if (!data) return;
   data.item_marcas.sort(ordMarca); data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0)); data.item_fotos.sort((a,b) => a.ordem - b.ordem);
@@ -1281,8 +1448,10 @@ function detalheCat(it){
 
 /* ---------- ITEM COMPLETO (aberto pelo ícone) ---------- */
 async function abrirItem(id){
+  const mostrar = d => { S.item = d; S.aba = "marcas"; S.editFiscal = false; $("#boxBusca").classList.add("oculto"); $("#boxItem").classList.remove("oculto"); renderItem(); window.scrollTo(0, 0); };
+  if (navigator.onLine === false && LOC.ok) { const L = locItemCompleto(id); if (L) { mostrar(L); return toast("Sem internet: só consulta. Mudanças não serão salvas."); } }
   const { data, error } = await sb.from("itens").select("*,item_marcas(*),aplicacoes(montadora,modelo,ano_ini,ano_fim,obs,ordem),item_fotos(drive_id,ordem)").eq("id", id).single();
-  if (error) { toast("Erro ao abrir o item: " + error.message); return; }
+  if (error) { const L = semRede(error) && LOC.ok && locItemCompleto(id); if (L) { mostrar(L); return toast("Sem internet: só consulta. Mudanças não serão salvas."); } toast("Erro ao abrir o item: " + error.message); return; }
   data.item_marcas.sort(ordMarca);
   data.aplicacoes.sort((a,b) => (a.ordem ?? 0) - (b.ordem ?? 0));
   data.item_fotos.sort((a,b) => a.ordem - b.ordem);
@@ -1290,9 +1459,7 @@ async function abrirItem(id){
   const outros = (rel.data || []).map(r => r.a === id ? r.b : r.a);
   data.relacionados = [];
   if (outros.length) { const r2 = await sb.from("itens").select("id,titulo,referencia").in("id", outros); data.relacionados = r2.data || []; }
-  S.item = data; S.aba = "marcas"; S.editFiscal = false;
-  $("#boxBusca").classList.add("oculto"); $("#boxItem").classList.remove("oculto");
-  renderItem(); window.scrollTo(0, 0);
+  mostrar(data);
 }
 function fecharItem(){
   S.item = null; $("#boxItem").classList.add("oculto"); $("#boxBusca").classList.remove("oculto");
@@ -1564,7 +1731,7 @@ async function finalizarVenda(){
   const fator = V.descModo === "geral" ? (V.desc || 0) / 100 : 0;
   const itens = V.itens.map(l => ({ marca_id: l.marca_id, qtd: l.qtd, preco: l.preco, desconto: V.descModo === "item" ? Math.round(l.preco * l.qtd * (l.desc || 0)) / 100 : 0 }));
   const descGeral = Math.round(t.bruto * fator * 100) / 100;
-  if (navigator.onLine === false) return aviso("Sem internet. A venda está guardada na tela: conecte pelo celular e clique em Finalizar de novo.");
+  if (navigator.onLine === false || S.semLogin) return aviso("Sem internet. A venda está guardada na tela: conecte pelo celular e clique em Finalizar de novo.");
   finalizando = true;
   // mesma chave em toda tentativa: se a resposta se perder, clicar de novo não cria outra venda
   const repetida = !!V.chave; if (!V.chave) { V.chave = crypto.randomUUID(); salvarVenda(); }
@@ -1593,7 +1760,12 @@ async function finalizarVenda(){
 }
 
 /* ============================== CAIXA ============================== */
-async function carregarCaixa(){ const { data } = await sb.from("caixas").select("*").eq("status", "aberto").maybeSingle(); S.caixa = data || null; return S.caixa; }
+async function carregarCaixa(){
+  if (navigator.onLine === false) return S.caixa;   // sem internet: vale o último estado conhecido
+  const { data, error } = await sb.from("caixas").select("*").eq("status", "aberto").maybeSingle();
+  if (error && semRede(error)) return S.caixa;
+  S.caixa = data || null; if (S.perfil) sessSalvar(); return S.caixa;
+}
 const hora = d => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const dataHora = d => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 async function telaCaixa(){
@@ -2147,8 +2319,8 @@ async function etqBuscar(q, enter){
   let ids = [];
   if (dig.length >= 8 && dig === q) { const { data } = await sb.from("item_marcas").select("item_id").eq("gtin", dig); ids = (data || []).map(r => r.item_id); }
   if (!ids.length) {
-    const [a, b] = await Promise.all([ sb.rpc("buscar_codigo", { p_q: q, p_limite: 20 }),
-      q.length >= 3 ? sb.rpc("buscar_catalogo", { p_titulo: q, p_aplicacao: null, p_ano: null, p_codigo: null, p_ref: null, p_grupo: null, p_subgrupo: null, p_ean: null, p_desativados: false, p_ordem: "titulo", p_limite: 20 }) : Promise.resolve({ data: [] }) ]);
+    const [a, b] = await Promise.all([ buscaPecas("buscar_codigo", { p_q: q, p_limite: 20 }),
+      q.length >= 3 ? buscaPecas("buscar_catalogo", { p_titulo: q, p_aplicacao: null, p_ano: null, p_codigo: null, p_ref: null, p_grupo: null, p_subgrupo: null, p_ean: null, p_desativados: false, p_ordem: "titulo", p_limite: 20 }) : Promise.resolve({ data: [] }) ]);
     ids = [...new Set([...(a.data || []).map(r => r.item_id), ...(b.data || []).map(r => r.item_id)])].slice(0, 25);
   }
   if (seq !== etqSeq) return;
@@ -2228,7 +2400,7 @@ function codigoInterno(s){
 }
 async function buscarInterno(ci, adicionar){
   const seq = ++buscaSeq;
-  const { data, error } = await sb.from("item_marcas").select("id,item_id,codigo,vende").eq("codigo_interno", ci).maybeSingle();
+  const { data, error } = await locPronto() ? { data: locMarcaPorInterno(ci) } : await sb.from("item_marcas").select("id,item_id,codigo,vende").eq("codigo_interno", ci).maybeSingle();
   if (seq !== buscaSeq) return true;
   if (error || !data) { toast(`Código interno ${ci} não encontrado.`); return true; }
   novaBusca("codigo", data.codigo || "");
@@ -2564,8 +2736,9 @@ async function sincAplicar(){
 
 /* ============================== VERSÕES ============================== */
 // A cada publicação: subir VERSAO, pôr a linha no topo de VERSOES, e atualizar version.json e o V do sw.js com o mesmo número.
-const VERSAO = 40;
+const VERSAO = 41;
 const VERSOES = [
+  [41, "01/01/2027", "Pesquisa com ou sem internet: as peças, marcas, códigos, preços e aplicações ficam guardados no aparelho e se atualizam sozinhos. O sistema também abre sem internet, se você já tiver entrado antes. No menu aparece quantas peças estão guardadas."],
   [40, "01/01/2027", "Busca sem internet: a tela explica que falta conexão, em vez de mostrar um erro técnico ou dizer que não achou a peça."],
   [39, "01/01/2027", "Quedas: se a SEFAZ cair, a nota em contingência é reconhecida, pode ser impressa e o sistema acompanha o envio. Se a nota não sair, a tela pergunta: tentar de novo, emitir depois ou cancelar a venda. Aviso no topo com as pendências, aviso de falta de internet, e clicar em Finalizar duas vezes por queda de conexão não duplica a venda."],
   [38, "01/01/2027", "Nova aba Painel › Notas fiscais: notas do mês com filtros e busca, vendas que ficaram sem nota, números pulados e um arquivo .zip com todos os XML do mês (notas e cancelamentos) e um resumo para o contador."],

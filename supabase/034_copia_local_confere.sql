@@ -1,0 +1,4 @@
+-- Aplicada em 01/01/2027 pelo conector (migration copia_local_confere):
+-- copia_itens passou a aceitar p_ids (buscar itens escolhidos) e devolver só a lista de itens;
+-- copia_confere(p_lista) devolve quantidade + soma dos horários, para o aparelho saber se a cópia está igual ao banco.
+-- Definição completa: select pg_get_functiondef('public.copia_itens'::regproc); select pg_get_functiondef('public.copia_confere'::regproc);
