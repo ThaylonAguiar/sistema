@@ -71,7 +71,7 @@ function montar(n: Obj, f: Obj, cfg: Obj, ref: string, previa: boolean) {
         ...(ipi ? { IPI: { ValorIpiDevolvido: ipi / 100, PercentualMercadoriaDevolvida: Number(i.qc) > 0 ? Math.min(100, Math.round(Number(i.q) / Number(i.qc) * 10000) / 100) : 100 } } : {}) } };
   });
   const total = S.prod - S.desc + S.frete + S.outras + S.ipi + S.st, data = t(c.data).split("-").reverse().join("/");
-  const obs = [`${dev ? "Devolucao de mercadoria" : "Remessa em garantia"}${chave ? ` referente a NF-e ${t(c.numero)} serie ${t(c.serie)}${data ? " de " + data : ""}, chave ${chave}` : ""}.`, t(d.motivo, 400) && `Motivo: ${t(d.motivo, 400)}.`,
+  const obs = [`${dev ? "Devolucao de mercadoria" : "Remessa em garantia"}${chave ? ` referente a NF-e ${t(c.numero)} serie ${t(c.serie)}${data ? " de " + data : ""}, chave ${chave}` : ""}.`, t(d.motivo, 400) && `Motivo: ${t(d.motivo, 400).replace(/[.\s]+$/, "")}.`,
     S.icms && `ICMS da compra: base ${br(S.bc)}, valor ${br(S.icms)}.`, S.ipi && `IPI devolvido: ${br(S.ipi)}.`, S.st && `ICMS-ST da compra: base ${br(S.bcst)}, valor ${br(S.st)}, somado em outras despesas.`, t(n.protocolo) && `Autorizacao do fornecedor: ${t(n.protocolo)}.`,
     "Documento emitido por ME ou EPP optante pelo Simples Nacional. Nao gera direito a credito fiscal de IPI.", t(d.obs, 1500)].filter(Boolean).join(" ");
   const ie = Number(f.indicador_ie ?? 1), tel = so(f.telefone);
